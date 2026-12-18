@@ -1,5 +1,6 @@
 import time
 import tkinter as tk
+from tkinter import ttk
 
 import pytest
 
@@ -46,6 +47,14 @@ def test_compare_fills_three_lists_and_table(tk_root):
     _pump(tk_root, lambda: len(tab.compare_tree.get_children()) > 0)
     assert all(len(t.get_children()) > 0 for t in tab.method_trees.values())
     assert len(tab.compare_tree.get_children()) > 0
+
+
+def test_search_tab_has_only_comparison_mode(tk_root):
+    w = MainWindow(tk_root, FakeService())
+    tab = w.search_tab
+    assert not hasattr(tab, "mode_var")
+    labels = [c.cget("text") for c in tab.winfo_children()[0].winfo_children() if isinstance(c, ttk.Label)]
+    assert "Tryb:" not in labels
 
 
 def test_runner_delivers_result_on_tk_thread(tk_root):

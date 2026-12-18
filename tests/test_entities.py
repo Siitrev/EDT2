@@ -236,7 +236,8 @@ def test_hf_pipeline_lazy_loading_cuda(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ner.predict("Hello World") == []
     assert seen[0][0] == ("ner",)
     assert seen[0][1]["device"] == 0
-    assert seen[0][1]["aggregation_strategy"] == "simple"
+    # "first" skleja podsłowa WordPiece w całe wyrazy ("Artific"+"ial" -> "Artificial").
+    assert seen[0][1]["aggregation_strategy"] == "first"
     assert seen[0][1]["model"] == "dummy"
     assert ner.predict("Hello World") == []
     assert len(seen) == 1
