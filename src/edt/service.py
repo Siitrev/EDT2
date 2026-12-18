@@ -2,7 +2,7 @@
 
 GUI komunikuje się wyłącznie przez AppService; ten moduł nie importuje Tkinter.
 Taski 7–8 obsługują dokumenty i import z arXiv. Task 9 dodaje
-wyszukiwanie po słowach kluczowych, a Task 10 indeks TF-IDF.
+wyszukiwanie po słowach kluczowych, Task 10 indeks TF-IDF, a Task 11 embeddingi E5.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 from typing import Protocol
+
+import numpy as np
 
 from edt.config import Settings
 from edt.ingest.arxiv_client import ArxivClient
@@ -36,6 +38,7 @@ from edt.models import (
 )
 from edt.nlp.pipeline import NlpPipeline
 from edt.search.keyword import KeywordSearcher
+from edt.search.semantic import E5Embedder, Embedder, SemanticSearcher
 from edt.search.tfidf import TfidfSearcher
 from edt.storage.db import ChunkRow, Database, NewDocumentRow
 
@@ -108,7 +111,7 @@ class RealService:
 
     def __init__(
         self, settings: Settings, nlp: NlpPipeline | None = None,
-        arxiv: ArxivClient | None = None,
+        arxiv: ArxivClient | None = None, embedder: Embedder | None = None,
     ) -> None:
         self.settings = settings
         self.settings.files_dir.mkdir(parents=True, exist_ok=True)
@@ -117,12 +120,19 @@ class RealService:
         self.arxiv = arxiv if arxiv is not None else ArxivClient()
         self.keyword_searcher = KeywordSearcher(self.db, self.nlp)
         self.tfidf_searcher = TfidfSearcher()
+        self.semantic_searcher = SemanticSearcher()
+        # Model HF jest tworzony dopiero przy pierwszym kodowaniu.
+        # W testach podmieniamy go na FakeEmbedder, więc nie ma pobrań z sieci.
+        self.embedder: Embedder = embedder if embedder is not None else E5Embedder(settings.embed_model)
         # Baza mogła zawierać dokumenty już przed ponownym uruchomieniem GUI.
         self._on_corpus_changed()
 
     def initialize_models(self) -> None:
         """Wczytaj model spaCy; GUI wywołuje to w pojedynczym wątku roboczym."""
         _ = self.nlp.nlp
+        # GUI uruchamia initialize_models na jedynym wątku roboczym.
+        # Uzupełniamy embeddingi starych dokumentów bez blokowania Tkintera.
+        self.ensure_embeddings()
 
     def close(self) -> None:
         self.db.close()
@@ -134,17 +144,57 @@ class RealService:
         return self.db.get_document(doc_id)
 
     def _on_corpus_changed(self) -> None:
-        """Rebuild TF-IDF from SQLite whenever documents change (Task 10).
-
-        Task 11 will also refresh the semantic index here.
-        """
+        """Przebuduj oba indeksy z SQLite, bez pobierania modelu E5."""
         docs = self.db.all_docs_lemmas("filtered")
+        all_chunks = self.db.all_chunks()
         chunks = [
             (chunk.id, chunk.doc_id, chunk.lemmas_filtered)
-            for chunk in self.db.all_chunks()
+            for chunk in all_chunks
             if chunk.id is not None and chunk.doc_id is not None
         ]
         self.tfidf_searcher.fit(docs, chunks)
+        ready = [
+            chunk for chunk in all_chunks
+            if chunk.id is not None and chunk.doc_id is not None and chunk.embedding is not None
+        ]
+        # Stary korpus może mieć częściowo uzupełnione wektory.
+        if ready:
+            dims = {int(chunk.embedding.size) for chunk in ready}
+            if len(dims) != 1:
+                raise ValueError("Baza zawiera embeddingi o różnych wymiarach")
+            matrix = np.stack([chunk.embedding for chunk in ready]).astype(np.float32)
+        else:
+            matrix = np.empty((0, 0), dtype=np.float32)
+        self.semantic_searcher.load(
+            np.array([chunk.id for chunk in ready], dtype=np.int64),
+            np.array([chunk.doc_id for chunk in ready], dtype=np.int64),
+            matrix,
+            [chunk.text for chunk in ready],
+        )
+
+    def ensure_embeddings(self) -> None:
+        """Dopisz brakujące wektory (np. po migracji z Task 10).
+
+        Liczymy w małych partiach, aby nie trzymać całego korpusu na GPU.
+        Każda partia jest od razu trwale zapisywana do SQLite.
+        """
+        pending = [chunk for chunk in self.db.all_chunks() if chunk.embedding is None]
+        if not pending:
+            return
+        for offset in range(0, len(pending), 32):
+            batch = pending[offset:offset + 32]
+            vectors = self._encode_passages([chunk.text for chunk in batch])
+            self.db.set_embeddings([
+                (chunk.id, vectors[i]) for i, chunk in enumerate(batch) if chunk.id is not None
+            ])
+        self._on_corpus_changed()
+
+    def _encode_passages(self, texts: list[str]) -> np.ndarray:
+        vectors = np.asarray(self.embedder.encode_passages(texts), dtype=np.float32)
+        if (vectors.ndim != 2 or vectors.shape[0] != len(texts)
+                or vectors.shape[1] == 0 or not np.all(np.isfinite(vectors))):
+            raise ValueError("Embedder zwrócił nieprawidłowe wektory pasaży")
+        return vectors
 
     def _copy_path(self, source: Path, sha256: str) -> Path:
         """Nie nadpisuj istniejących plików przy kolizji skrótu nazwy."""
@@ -179,6 +229,9 @@ class RealService:
         if len(analysis.chunk_lemmas) != len(chunks):
             raise ValueError("NLP zwróciło nieprawidłową liczbę fragmentów")
 
+        # Obliczenie przed transakcją: nie zostawiamy dokumentu bez
+        # embeddingów, gdy GPU/model zgłosi błąd podczas kodowania.
+        vectors = self._encode_passages([chunk.text for chunk in chunks])
         prepared_chunks = [
             ChunkRow(
                 idx=chunk.idx,
@@ -187,6 +240,7 @@ class RealService:
                 text=chunk.text,
                 lemmas_all=analysis.chunk_lemmas[i][0],
                 lemmas_filtered=analysis.chunk_lemmas[i][1],
+                embedding=vectors[i],
             )
             for i, chunk in enumerate(chunks)
         ]
@@ -333,14 +387,8 @@ class RealService:
         self, query: str, method: SearchMethod, top_k: int = 10,
         entity_filter: EntityFilter | None = None, lemma_mode: bool = True,
     ) -> list[SearchHit]:
-        """Search with keyword matching or cosine similarity (TF-IDF).
-
-        Entity filtering restricts candidates consistently for both methods.
-        Semantic search is introduced in Task 11.
-        """
-        if method == SearchMethod.SEMANTIC:
-            raise NotImplementedError("Wyszukiwanie semantyczne pojawi się w zadaniu 11.")
-        if method not in (SearchMethod.KEYWORD, SearchMethod.TFIDF):
+        """Wyszukiwanie KW, TF-IDF oraz semantyczne (E5)."""
+        if method not in (SearchMethod.KEYWORD, SearchMethod.TFIDF, SearchMethod.SEMANTIC):
             raise ValueError(f"Nieznana metoda wyszukiwania: {method}")
         if not query.strip() or top_k <= 0:
             return []
@@ -353,14 +401,25 @@ class RealService:
         if method == SearchMethod.KEYWORD:
             return self.keyword_searcher.search(query, lemma_mode=lemma_mode, doc_ids=doc_ids)[:top_k]
 
-        # Query lemmas are filtered by the same spaCy rules as the indexed docs.
-        query_lemmas = self.nlp.lemmatize_query(query)[1]
-        if not query_lemmas:
-            return []
-        ranked = self.tfidf_searcher.search(query_lemmas, doc_ids=doc_ids)[:top_k]
+        if method == SearchMethod.TFIDF:
+            query_lemmas = self.nlp.lemmatize_query(query)[1]
+            if not query_lemmas:
+                return []
+            ranked = self.tfidf_searcher.search(query_lemmas, doc_ids=doc_ids)[:top_k]
+        else:
+            if doc_ids is not None and not doc_ids:
+                return []
+            # Przed szukaniem dopełnij bazę, jeśli są stare chunki bez wektorów.
+            self.ensure_embeddings()
+            if self.semantic_searcher.matrix.shape[0] == 0:
+                return []
+            vectors = np.asarray(self.embedder.encode_queries([query]), dtype=np.float32)
+            if vectors.ndim != 2 or vectors.shape[0] != 1:
+                raise ValueError("Embedder zwrócił nieprawidłowy wektor zapytania")
+            ranked = self.semantic_searcher.search(vectors[0], doc_ids=doc_ids)[:top_k]
+
         if not ranked:
             return []
-
         infos = {doc.id: doc for doc in self.db.list_documents()}
         chunks = {chunk.id: chunk.text for chunk in self.db.all_chunks()}
         return [

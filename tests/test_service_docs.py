@@ -137,8 +137,7 @@ def test_real_service_pending_search_methods_not_fake(service: RealService) -> N
     assert service.top_entities(["ORG", "PERSON"], 10) == {"ORG": [], "PERSON": []}
     assert service.search("test", SearchMethod.KEYWORD) == []
     assert service.search("test", SearchMethod.TFIDF) == []
-    with pytest.raises(NotImplementedError):
-        service.search("test", SearchMethod.SEMANTIC)
+    assert service.search("test", SearchMethod.SEMANTIC) == []
     with pytest.raises(NotImplementedError):
         service.compare("test")
 
