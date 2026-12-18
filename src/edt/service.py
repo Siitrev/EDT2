@@ -38,6 +38,7 @@ from edt.search.compare import compare_rankings
 from edt.search.semantic import E5Embedder, Embedder, SemanticSearcher
 from edt.search.tfidf import TfidfSearcher
 from edt.storage.db import ChunkRow, Database, NewDocumentRow
+from edt.stats import compute_stats
 
 
 class AppService(Protocol):
@@ -531,19 +532,16 @@ class RealService:
         return compare_ner_mentions(document.entities, predictions, doc_id)
 
     def stats(self) -> CorpusStats:
-        """Rzeczywiste podstawowe liczby, bez top-termów (zostaną dodane w T14)."""
+        """Statystyki aktualnego korpusu i 20 najczęstszych lematów.
+
+        ``db.entities`` zwraca jedynie encje spaCy, więc porównania z HF
+        nie wpływają na rozkład etykiet. Indeks TF-IDF aktualizuje się
+        po każdym dodaniu/usunięciu dokumentu, także po starcie aplikacji.
+        """
         docs = self.db.list_documents()
-        lengths = [doc.n_words for doc in docs]
-        source_counts = dict(Counter(doc.source for doc in docs))
-        label_counts = dict(Counter(entry.label for _, entry in self.db.entities()))
-        return CorpusStats(
-            n_docs=len(docs),
-            n_words_total=sum(lengths),
-            words_min=min(lengths, default=0),
-            words_max=max(lengths, default=0),
-            words_mean=sum(lengths) / len(lengths) if lengths else 0.0,
-            doc_lengths=lengths,
-            top_terms=[],
+        label_counts = dict(Counter(mention.label for _, mention in self.db.entities()))
+        return compute_stats(
+            docs=docs,
+            top_terms=self.tfidf_searcher.top_terms(20),
             label_counts=label_counts,
-            source_counts=source_counts,
         )
