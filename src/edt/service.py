@@ -1,9 +1,4 @@
-"""Kontrakt warstwy aplikacji i serwis pracujący na prawdziwej bazie SQLite.
-
-GUI komunikuje się wyłącznie przez AppService; ten moduł nie importuje Tkinter.
-Taski 7–8 obsługują dokumenty i import z arXiv. Task 9 dodaje
-wyszukiwanie po słowach kluczowych, Task 10 indeks TF-IDF, a Task 11 embeddingi E5.
-"""
+"""Kontrakt AppService oraz implementacja serwisu z wyszukiwaniem i porównaniem rankingów."""
 
 from __future__ import annotations
 
@@ -38,6 +33,7 @@ from edt.models import (
 )
 from edt.nlp.pipeline import NlpPipeline
 from edt.search.keyword import KeywordSearcher
+from edt.search.compare import compare_rankings
 from edt.search.semantic import E5Embedder, Embedder, SemanticSearcher
 from edt.search.tfidf import TfidfSearcher
 from edt.storage.db import ChunkRow, Database, NewDocumentRow
@@ -437,7 +433,26 @@ class RealService:
         self, query: str, top_k: int = 10, entity_filter: EntityFilter | None = None,
         lemma_mode: bool = True,
     ) -> ComparisonResult:
-        raise NotImplementedError("Porównanie rankingów będzie dostępne od zadania 12.")
+        """Porównaj te same top-k wyników dla KW, TF-IDF i semantyki.
+
+        Wszystkie metody używają tego samego filtra encji. Parametr
+        lemma_mode dotyczy tylko wyszukiwania po słowach kluczowych.
+        """
+        hits = {
+            SearchMethod.KEYWORD: self.search(
+                query, SearchMethod.KEYWORD, top_k=top_k,
+                entity_filter=entity_filter, lemma_mode=lemma_mode,
+            ),
+            SearchMethod.TFIDF: self.search(
+                query, SearchMethod.TFIDF, top_k=top_k,
+                entity_filter=entity_filter,
+            ),
+            SearchMethod.SEMANTIC: self.search(
+                query, SearchMethod.SEMANTIC, top_k=top_k,
+                entity_filter=entity_filter,
+            ),
+        }
+        return compare_rankings(query=query, top_k=top_k, hits=hits)
 
     def entity_labels(self) -> list[str]:
         return sorted({entry.label for _, entry in self.db.entities()})
