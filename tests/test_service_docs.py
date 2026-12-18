@@ -131,11 +131,10 @@ def test_persistent_database_after_reopen(service: RealService, tmp_path: Path) 
         fresh.close()
 
 
-def test_real_service_pending_modules_not_fake(service: RealService) -> None:
+def test_real_service_pending_search_methods_not_fake(service: RealService) -> None:
     assert service.list_documents() == []
     assert service.stats().n_docs == 0
     assert service.top_entities(["ORG", "PERSON"], 10) == {"ORG": [], "PERSON": []}
-    assert service.import_arxiv("query", 2).errors
     with pytest.raises(NotImplementedError):
         service.search("test", SearchMethod.KEYWORD)
     with pytest.raises(NotImplementedError):

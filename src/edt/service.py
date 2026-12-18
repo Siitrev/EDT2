@@ -1,8 +1,8 @@
 """Kontrakt warstwy aplikacji i serwis pracujący na prawdziwej bazie SQLite.
 
 GUI komunikuje się wyłącznie przez AppService; ten moduł nie importuje Tkinter.
-Task 7 obsługuje dokumenty. Wyszukiwanie, import arXiv i porównanie NER
-zostaną podłączone w następnych zadaniach.
+Taski 7–8 obsługują dokumenty i import z arXiv. Wyszukiwanie oraz
+porównanie NER będą podłączane w kolejnych zadaniach.
 """
 
 from __future__ import annotations
@@ -10,12 +10,14 @@ from __future__ import annotations
 import hashlib
 import re
 import shutil
+import tempfile
 import sqlite3
 from collections import Counter
 from pathlib import Path
 from typing import Protocol
 
 from edt.config import Settings
+from edt.ingest.arxiv_client import ArxivClient
 from edt.ingest.chunker import make_chunks
 from edt.ingest.extract import ExtractionError, extract
 from edt.models import (
@@ -102,11 +104,15 @@ class RealService:
     Operacje z GUI uruchamiane są na wątku BackgroundRunner.
     """
 
-    def __init__(self, settings: Settings, nlp: NlpPipeline | None = None) -> None:
+    def __init__(
+        self, settings: Settings, nlp: NlpPipeline | None = None,
+        arxiv: ArxivClient | None = None,
+    ) -> None:
         self.settings = settings
         self.settings.files_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(settings.db_path, files_dir=settings.files_dir)
         self.nlp = nlp if nlp is not None else NlpPipeline(settings.spacy_model)
+        self.arxiv = arxiv if arxiv is not None else ArxivClient()
 
     def initialize_models(self) -> None:
         """Wczytaj model spaCy; GUI wywołuje to w pojedynczym wątku roboczym."""
@@ -137,7 +143,7 @@ class RealService:
         raise OSError(f"Nie można znaleźć bezpiecznej nazwy kopii dla {name}")
 
     def _ingest(self, path: Path, meta_override: dict | None = None) -> DocumentInfo:
-        """Wspólny import pliku/arXiv (rozszerzany w Task 8).
+        """Wspólny import pliku/arXiv.
 
         Najpierw walidacja i analiza, następnie kopia oryginału i jedna
         transakcja SQLite. Nie zostawiamy pliku przy błędnej ekstrakcji.
@@ -244,8 +250,68 @@ class RealService:
         self._on_corpus_changed()
 
     def import_arxiv(self, query: str, max_results: int, progress: ProgressFn | None = None) -> AddReport:
-        # Task 8 doda klienta, obsługę partii i progress.
-        return AddReport(added=[], skipped=[], errors=[("arXiv", "Import z arXiv będzie dostępny od zadania 8.")])
+        """Pobiera artykuły po kolei; awaria pojedynczego PDF nie przerywa partii.
+
+        Zapisy są trwałe po każdym artykule. Pliki pobrane do katalogu
+        tymczasowego znikają po przetworzeniu, a w ``data/files`` pozostają
+        tylko oryginały dokumentów poprawnie zapisanych w SQLite.
+        """
+        query = query.strip()
+        if not query:
+            return AddReport(added=[], skipped=[], errors=[("arXiv", "Podaj zapytanie do arXiv.")])
+
+        max_results = max(1, min(100, int(max_results)))
+        try:
+            papers = self.arxiv.search(query, max_results)
+        except Exception as exc:  # noqa: BLE001 - błędy API trafiają do raportu GUI
+            return AddReport(added=[], skipped=[], errors=[("arXiv", f"arXiv niedostępny: {exc}")])
+
+        added: list[DocumentInfo] = []
+        skipped: list[str] = []
+        errors: list[tuple[str, str]] = []
+        total = len(papers)
+
+        with tempfile.TemporaryDirectory(prefix="edt_arxiv_") as temp_dir:
+            for done, paper in enumerate(papers, start=1):
+                identifier = paper.arxiv_id
+                try:
+                    # Duplikat po arxiv_id sprawdzamy PRZED pobraniem PDF.
+                    if self.db.exists(arxiv_id=identifier):
+                        raise _AlreadyImported(f"Artykuł {identifier} jest już w bazie")
+
+                    path = self.arxiv.download(paper, Path(temp_dir))
+                    info = self._ingest(
+                        path,
+                        meta_override={
+                            "title": paper.title,
+                            "authors": ", ".join(paper.authors),
+                            "published": paper.published,
+                            "arxiv_id": identifier,
+                            "source": "arxiv",
+                        },
+                    )
+                except _AlreadyImported:
+                    skipped.append(identifier)
+                    message = f"Pominięto duplikat: {identifier}"
+                except sqlite3.IntegrityError as exc:
+                    if "UNIQUE constraint failed" in str(exc):
+                        skipped.append(identifier)
+                        message = f"Pominięto duplikat: {identifier}"
+                    else:
+                        errors.append((identifier, str(exc)))
+                        message = f"Błąd importu: {identifier}"
+                except Exception as exc:  # noqa: BLE001 - kolejne pliki muszą się dodać
+                    errors.append((identifier, str(exc)))
+                    message = f"Błąd importu {identifier}: {exc}"
+                else:
+                    added.append(info)
+                    message = f"Dodano z arXiv: {identifier}"
+                    self._on_corpus_changed()
+                finally:
+                    if progress is not None:
+                        progress(done, total, message)
+
+        return AddReport(added=added, skipped=skipped, errors=errors)
 
     def search(
         self, query: str, method: SearchMethod, top_k: int = 10,
