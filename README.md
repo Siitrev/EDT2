@@ -1,4 +1,4 @@
-# EDT2 — wyszukiwarka publikacji naukowych i analiza NER
+# EDT2 - wyszukiwarka publikacji naukowych i analiza NER
 
 Aplikacja desktopowa w Pythonie, przeznaczona do budowania lokalnego korpusu **anglojęzycznych** dokumentów naukowych i porównywania metod wyszukiwania. Pozwala importować dokumenty TXT/PDF z dysku oraz publikacje z arXiv, wyszukiwać je na trzy sposoby, analizować encje nazwane (NER) i przeglądać statystyki korpusu.
 
@@ -25,7 +25,7 @@ Używane modele:
 
 | Zastosowanie | Model |
 | --- | --- |
-| spaCy — lematyzacja i NER | `en_core_web_sm` (domyślny) |
+| spaCy - lematyzacja i NER | `en_core_web_sm` (domyślny) |
 | Embeddingi semantyczne | `intfloat/multilingual-e5-base` |
 | Drugie NER, do porównań | `dslim/bert-base-NER` |
 
@@ -64,7 +64,7 @@ Przed ewentualną reinstalacją sprawdź wersję przez `uv run python --version`
 uv run edt
 ```
 
-To **tryb rzeczywisty**: dokumenty są przechowywane w SQLite i w katalogu `data/files/`. Podczas uruchamiania spaCy inicjalizuje się w tle, a aplikacja może też uzupełnić brakujące embeddingi ze starszych danych. Pierwsze uruchomienie na większym korpusie może trwać dłużej.
+To **tryb rzeczywisty**: dokumenty są przechowywane w SQLite i w katalogu `data/files/`. Okno pojawia się po ok. 2 s. spaCy inicjalizuje się w tle, a aplikacja może też uzupełnić brakujące embeddingi ze starszych danych. Biblioteki modelu E5 (`sentence-transformers`, `torch`) ładują się dopiero przy pierwszym imporcie dokumentu albo pierwszym wyszukiwaniu semantycznym, więc ta pierwsza operacja trwa dłużej.
 
 Tryb demonstracyjny do pracy nad GUI, bez prawdziwych dokumentów:
 
@@ -82,9 +82,9 @@ uv run edt --fake --delay 0.5
 
 **Baza dokumentów.** Przyciskiem **Dodaj pliki…** wybierz jeden lub kilka anglojęzycznych plików `.txt`/`.pdf`. Opcja **Pobierz z arXiv…** przyjmuje zapytanie i limit od 1 do 100 publikacji. Można podejrzeć metadane oraz tekst z podświetlonymi encjami lub usunąć dokument. Import zwraca podsumowanie: dodane, pominięte i błędy. Identyczny plik (SHA-256) lub ten sam identyfikator arXiv nie jest dodawany ponownie.
 
-**Wyszukiwarka.** Wpisz zapytanie, wybierz metodę lub porównanie trzech metod, ustaw `top-k` i — opcjonalnie — filtr encji. W trybie porównania dostępne są rankingi, tabela pozycji i metryki podobieństwa list. Checkbox „Dopasowanie po lematach” dotyczy wyłącznie wyszukiwania słów kluczowych.
+**Wyszukiwarka.** Wpisz zapytanie, wybierz metodę lub porównanie trzech metod, ustaw `top-k` i opcjonalnie filtr encji. W trybie porównania dostępne są rankingi, tabela pozycji i metryki podobieństwa list. Checkbox „Dopasowanie po lematach” dotyczy wyłącznie wyszukiwania słów kluczowych.
 
-**Encje NER.** Lista rozpoznanych encji z typami i licznościami, wyszukiwanie po nazwie i typie, lista dokumentów zawierających wybraną encję oraz najczęstsze encje. Wybrany filtr można przekazać do Wyszukiwarki. W oknie pojedynczego dokumentu można uruchomić porównanie encji spaCy z modelem Hugging Face.
+**Encje NER.** Lista rozpoznanych encji z typami i licznościami, wyszukiwanie po nazwie i typie, lista dokumentów zawierających wybraną encję oraz najczęstsze encje. Dwuklik na dokumencie otwiera jego podgląd. W oknie pojedynczego dokumentu można uruchomić porównanie encji spaCy z modelem Hugging Face.
 
 **Statystyki.** Informacje o liczbie dokumentów, sumie i rozkładzie długości, udziale źródeł oraz wykresy: histogram długości, top 20 terminów i liczności etykiet NER. Dla pustej bazy wyświetlany jest komunikat „Brak danych”.
 
@@ -98,16 +98,20 @@ transformer AND attention
 making language models cite their sources
 ```
 
-- **Keyword** — dopasowuje słowa/frazy; spacje i `AND` oznaczają koniunkcję, wielkie `OR` tworzy alternatywę. Można szukać w oryginalnym tekście albo po lematach. Ocena to liczba trafień pasujących terminów.
-- **TF-IDF** — pracuje na zlematyzowanym tekście bez stopwords; ranking powstaje na podstawie podobieństwa kosinusowego wektorów TF-IDF dokumentu i zapytania. Fragment kontekstu pochodzi z najlepiej dopasowanego chunka.
-- **Semantic (E5)** — porównuje wektor zapytania z embeddingami fragmentów. E5 dostaje prefiks `query: ` dla zapytań i `passage: ` dla dokumentów; embeddingi są normalizowane do długości 1. Wynikiem dokumentu jest **największe** podobieństwo spośród jego fragmentów.
+- **Keyword** - dopasowuje słowa/frazy; spacje i `AND` oznaczają koniunkcję, wielkie `OR` tworzy alternatywę. Można szukać w oryginalnym tekście albo po lematach. Ocena to liczba trafień pasujących terminów.
+- **TF-IDF** - pracuje na zlematyzowanym tekście bez stopwords; ranking powstaje na podstawie podobieństwa kosinusowego wektorów TF-IDF dokumentu i zapytania. Fragment kontekstu pochodzi z najlepiej dopasowanego chunka.
+- **Semantic (E5)** - porównuje wektor zapytania z embeddingami fragmentów. E5 dostaje prefiks `query: ` dla zapytań i `passage: ` dla dokumentów; embeddingi są normalizowane do długości 1. Wynikiem dokumentu jest **największe** podobieństwo spośród jego fragmentów. Wartości E5 skupiają się zwykle w przedziale ok. 0,7-0,9 nawet dla luźno powiązanych tekstów, więc liczy się kolejność dokumentów, a nie sama liczba.
+
+Zapytanie bez treści (same stopwords lub operatory, np. `the of and`, `OR`, `AND OR`, sam cudzysłów) zwraca pustą listę we wszystkich trzech metodach.
+
+Pole **Fragment** pod wynikami pokazuje kawałek dokumentu, za który metoda dała wynik: dla TF-IDF i semantyki najlepiej dopasowany fragment, dla słów kluczowych tekst wokół trafienia.
 
 ### Porównanie rankingów
 
 Dla każdej pary metod i ich list wyników top-k:
 
 - **overlap@k**: liczba wspólnych dokumentów `|A ∩ B|`;
-- **Jaccard@k**: `|A ∩ B| / |A ∪ B|`, a gdy oba zbiory są puste — `0`;
+- **Jaccard@k**: `|A ∩ B| / |A ∪ B|`, a gdy oba zbiory są puste, `0`;
 - **różnica pozycji**: różnica numerów miejsc danego dokumentu w dwóch listach (gdy dokumentu nie ma w jednej z list, jej pozycja jest pusta).
 
 Wyniki łączone są po identyfikatorze dokumentu, a nie po tytule.
@@ -115,12 +119,14 @@ Wyniki łączone są po identyfikatorze dokumentu, a nie po tytule.
 ## Przetwarzanie dokumentów i NER
 
 1. PDF jest odczytywany przez **PyMuPDF** z warstwy tekstowej; TXT w UTF-8 (z fallbackiem CP1252). **OCR nie jest implementowany**. Skany bez warstwy tekstowej, puste lub zbyt krótkie pliki są odrzucane z komunikatem; pozostałe pliki w partii nadal mogą zostać dodane.
-2. Czyszczenie usuwa artefakty końców linii i łączy wyrazy rozdzielone znakiem `-` na końcu wiersza. Jeśli na końcu występuje odpowiedni nagłówek `References`/`Bibliography` w drugiej połowie tekstu, bibliografia jest obcinana.
+2. Czyszczenie usuwa artefakty końców linii i łączy wyrazy rozdzielone znakiem `-` na końcu wiersza. Bibliografia jest usuwana, żeby tytuły i autorzy cytowanych prac nie wpływały na wyszukiwanie i listę encji:
+   - od ostatniego nagłówka w osobnej linii w drugiej połowie tekstu do końca: `References`, `Bibliography`, `References and Notes`, `Literature Cited`, także numerowane (`7 References`, `VII. REFERENCES`);
+   - bez takiego nagłówka (np. artykuły APS/REVTeX): wycinana jest seria co najmniej 5 kolejnych pozycji `[1] [2] [3]…` zaczynających linie, a tekst po niej (np. suplement) zostaje.
 3. Tekst jest dzielony na **fragmenty po 200 słów z krokiem 150** (z nakładaniem się fragmentów), z zachowaniem offsetów znaków.
-4. spaCy tworzy lematy pełne i przefiltrowane oraz encje z offsetami. Nazwy encji normalizowane są do `lemma_key` (np. forma dzierżawcza i rodzajnik mogą zostać usunięte).
+4. spaCy tworzy lematy pełne i przefiltrowane oraz encje z offsetami. Nazwy encji normalizowane są do `lemma_key`: małe litery, lematy, bez formy dzierżawczej, wiodącego `the` i końcowego `et al.` (np. `Google's` i `Google` to ta sama encja, `Stanley et al.` to `stanley`). Pomijane są encje-śmieci typowe dla artykułów naukowych, które `en_core_web_sm` myli z osobami lub organizacjami: `Fig.`, `et al.`, `Eq.`, `Vol.`, `Phys.`, `Table` itp. oraz krótkie skróty wielkimi literami rozpoznane jako osoba (np. `RL`).
 5. Dokument, chunki, lematy i encje trafiają do SQLite, a kopia oryginalnego pliku do `data/files/`. Embeddingi chunków są zapisywane jako wektory `float32` w SQLite. Po zmianie korpusu indeks TF-IDF i indeks semantyczny są aktualizowane.
 
-Porównanie NER sprowadza wybrane typy spaCy do wspólnych etykiet `PER`, `ORG`, `LOC`, `MISC` i porównuje **nakładające się zakresy znaków o tym samym typie**. To porównanie zgodności predykcji, nie automatyczna ocena jakości względem ręcznie oznaczonego zbioru. Wyniki modelu Hugging Face **nie są zapisywane do bazy**.
+Porównanie NER sprowadza wybrane typy spaCy do wspólnych etykiet `PER`, `ORG`, `LOC`, `MISC` i porównuje **nakładające się zakresy znaków o tym samym typie**. Model Hugging Face przyjmuje maksymalnie 512 tokenów, więc tekst jest dzielony na bloki według tokenów jego tokenizera (do ok. 500 tokenów, cięcie na granicy słowa), a podsłowa są sklejane w całe wyrazy (`aggregation_strategy="first"`). To porównanie zgodności predykcji, nie automatyczna ocena jakości względem ręcznie oznaczonego zbioru. Wyniki modelu Hugging Face **nie są zapisywane do bazy**.
 
 ## Struktura projektu
 
@@ -148,6 +154,8 @@ EDT2/
 ```
 
 Pliki z `data/`, `.venv/` i pamięci podręcznych nie powinny trafiać do repozytorium. **Uwaga:** nie usuwaj `data/`, jeśli chcesz zachować zaimportowany korpus.
+
+Tekst, lematy i encje są zapisywane w bazie w momencie importu. Po zmianach w czyszczeniu tekstu lub NER stare dokumenty nie są przeliczane automatycznie: żeby zobaczyć efekt, usuń je i zaimportuj ponownie (albo użyj nowego katalogu `EDT_DATA_DIR`).
 
 ### Architektura i rozszerzanie
 
@@ -211,38 +219,7 @@ uv run pytest tests/test_semantic.py -v
 uv run pytest tests/test_compare.py -v
 uv run pytest tests/test_entities.py -v
 uv run pytest tests/test_stats.py -v
+uv run pytest tests/test_review_fixes.py -v
 ```
 
-Testy embeddingów używają `FakeEmbedder`, a testy arXiv — klienta testowego, dzięki czemu nie wymagają pobierania modeli ani połączenia z API. Zaliczenie testów automatycznych **nie zastępuje testu ręcznego** z rzeczywistymi modelami i oknem aplikacji.
-
-## Końcowa lista kontrolna — test ręczny (Task 15)
-
-Test wykonuj **na osobnej, pustej bazie**, aby nie utracić wcześniejszych danych. Najprościej w nowym oknie CMD wybrać tymczasowy katalog przez `EDT_DATA_DIR`, a potem uruchomić aplikację:
-
-```cmd
-set EDT_DATA_DIR=%TEMP%\edt2-final-check
-uv run edt
-```
-
-Przed testem upewnij się, że wskazany katalog nie zawiera ważnych danych; jeśli był już używany, wybierz nową nazwę. Następnie przejdź przez następujący scenariusz:
-
-- [ ] **Start:** otwiera się okno EDT2, zakładka Statystyki pokazuje „Brak danych”, a GUI pozostaje responsywne.
-- [ ] **arXiv:** pobierz **30** prac dla zapytania `retrieval augmented generation`. Sprawdź liczbę dodanych/pominiętych/błędów, listę dokumentów i możliwość podglądu tekstu.
-- [ ] **Pliki z dysku:** dodaj **1 anglojęzyczny TXT i 1 anglojęzyczny PDF** z warstwą tekstową (po co najmniej 50 znaków). Sprawdź metadane i podświetlone encje.
-- [ ] **Duplikaty:** ponów import tego samego TXT lub arXiv ID. Dokument powinien zostać pominięty, bez utworzenia kolejnej pozycji.
-- [ ] **Trzy zapytania:** przetestuj słowo `transformer`, frazę `"neural network"` oraz opis `making language models cite their sources`; w trybie porównania sprawdź trzy listy, tabelę pozycji, overlap@k i Jaccard@k.
-- [ ] **Filtr NER:** ustaw typ encji `ORG` (ewentualnie wybierz występującą encję w zakładce Encje NER) i sprawdź, czy wyniki wyszukiwania ograniczają się do pasujących dokumentów.
-- [ ] **Okno dokumentu:** otwórz dokument z podświetlonymi encjami, wybierz „Porównaj z HuggingFace NER” i sprawdź zestawienie. Przy pierwszym użyciu model może zostać pobrany.
-- [ ] **Statystyki:** sprawdź histogram długości dokumentów, 20 najczęstszych terminów, rozkład typów encji i liczniki źródeł.
-- [ ] **Usuwanie:** usuń dokument, odśwież statystyki i ponów wyszukiwanie. Usunięty dokument nie powinien wrócić do wyników.
-- [ ] **Responsywność:** podczas pobierania dokumentów, przetwarzania NLP i generowania embeddingów okno nie powinno się trwale zawiesić.
-
-Wynik tego testu trzeba potwierdzić na komputerze z działającym GUI, połączeniem internetowym i docelowymi modelami. Pobranie 30 prac może częściowo się nie udać z przyczyn sieciowych; wtedy w raporcie powinny pojawić się błędy poszczególnych pozycji, a już zaimportowane dokumenty powinny pozostać w bazie.
-
-## Ograniczenia
-
-- Aplikacja przetwarza **dokumenty anglojęzyczne**; używanie modeli wielojęzycznych nie oznacza przetestowanej obsługi innych języków.
-- PDF-y skanowane bez warstwy tekstowej wymagają wcześniejszego OCR w zewnętrznym narzędziu.
-- Trwała baza i kopie dokumentów są lokalne; nie ma synchronizacji między komputerami.
-- TF-IDF i semantyka przebudowują indeksy w pamięci na podstawie SQLite. Większy korpus zużyje więcej pamięci RAM, a generowanie embeddingów może potrwać.
-- Modele statystyczne NER mogą przypisywać tej samej nazwie różne etykiety zależnie od kontekstu; porównanie spaCy/HF jest analizą zgodności, nie ręcznie zweryfikowaną miarą jakości.
+Testy embeddingów używają `FakeEmbedder`, a testy arXiv klienta testowego, dzięki czemu nie wymagają pobierania modeli ani połączenia z API. Zaliczenie testów automatycznych **nie zastępuje sprawdzenia aplikacji** z rzeczywistymi modelami i oknem GUI.
