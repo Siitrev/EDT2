@@ -1,8 +1,8 @@
 """Kontrakt warstwy aplikacji i serwis pracujący na prawdziwej bazie SQLite.
 
 GUI komunikuje się wyłącznie przez AppService; ten moduł nie importuje Tkinter.
-Taski 7–8 obsługują dokumenty i import z arXiv. Wyszukiwanie oraz
-porównanie NER będą podłączane w kolejnych zadaniach.
+Taski 7–8 obsługują dokumenty i import z arXiv. Task 9 dodaje
+wyszukiwanie po słowach kluczowych; kolejne metody dojdą później.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from edt.models import (
     SearchMethod,
 )
 from edt.nlp.pipeline import NlpPipeline
+from edt.search.keyword import KeywordSearcher
 from edt.storage.db import ChunkRow, Database, NewDocumentRow
 
 
@@ -113,6 +114,7 @@ class RealService:
         self.db = Database(settings.db_path, files_dir=settings.files_dir)
         self.nlp = nlp if nlp is not None else NlpPipeline(settings.spacy_model)
         self.arxiv = arxiv if arxiv is not None else ArxivClient()
+        self.keyword_searcher = KeywordSearcher(self.db, self.nlp)
 
     def initialize_models(self) -> None:
         """Wczytaj model spaCy; GUI wywołuje to w pojedynczym wątku roboczym."""
@@ -317,7 +319,22 @@ class RealService:
         self, query: str, method: SearchMethod, top_k: int = 10,
         entity_filter: EntityFilter | None = None, lemma_mode: bool = True,
     ) -> list[SearchHit]:
-        raise NotImplementedError("Wyszukiwanie w prawdziwej bazie będzie dostępne w zadaniach 9–11.")
+        """Wyszukaj w SQLite. Task 9: metoda KEYWORD.
+
+        Filtr encji ogranicza korpus przed rankingiem. Metody TF-IDF i
+        semantyczna zostaną dodane w zadaniach 10 i 11.
+        """
+        if method != SearchMethod.KEYWORD:
+            raise NotImplementedError("Metody TF-IDF i semantyczna pojawią się w zadaniach 10–11.")
+        if not query.strip() or top_k <= 0:
+            return []
+        doc_ids = (
+            self.db.doc_ids_with_entity(entity_filter)
+            if entity_filter is not None and not entity_filter.is_empty
+            else None
+        )
+        results = self.keyword_searcher.search(query, lemma_mode=lemma_mode, doc_ids=doc_ids)
+        return results[:top_k]
 
     def compare(
         self, query: str, top_k: int = 10, entity_filter: EntityFilter | None = None,
