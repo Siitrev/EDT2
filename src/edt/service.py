@@ -35,6 +35,7 @@ from edt.nlp.pipeline import NlpPipeline
 from edt.nlp.hf_ner import HfNer, compare_ner as compare_ner_mentions
 from edt.search.keyword import KeywordSearcher
 from edt.search.compare import compare_rankings
+from edt.search.query import has_content
 from edt.search.semantic import E5Embedder, Embedder, SemanticSearcher
 from edt.search.tfidf import TfidfSearcher
 from edt.storage.db import ChunkRow, Database, NewDocumentRow
@@ -391,7 +392,7 @@ class RealService:
         """Wyszukiwanie KW, TF-IDF oraz semantyczne (E5)."""
         if method not in (SearchMethod.KEYWORD, SearchMethod.TFIDF, SearchMethod.SEMANTIC):
             raise ValueError(f"Nieznana metoda wyszukiwania: {method}")
-        if not query.strip() or top_k <= 0:
+        if not query.strip() or top_k <= 0 or not has_content(query):
             return []
 
         doc_ids = (

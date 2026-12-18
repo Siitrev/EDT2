@@ -40,7 +40,6 @@ def parse_query(q: str) -> ParsedQuery:
             else:
                 phrase = q[pos:closing]
                 pos = closing + 1
-            # Quoted operators ("OR") are ordinary search terms.
             words = [word.lower() for word in re.findall(r"\S+", phrase)]
             if words:
                 current.append(words)
@@ -64,3 +63,21 @@ def parse_query(q: str) -> ParsedQuery:
     if current:
         groups.append(current)
     return ParsedQuery(groups)
+
+
+def has_content(q: str) -> bool:
+    """Czy zapytanie zawiera choć jedno słowo niebędące stopwordem ani operatorem.
+
+    Zapytania typu ``the of and``, ``OR`` czy ``"`` nie niosą treści: wszystkie
+    trzy metody wyszukiwania zwracają dla nich pustą listę, żeby widok
+    porównawczy był spójny (bez losowych trafień semantyki).
+    """
+    from spacy.lang.en.stop_words import STOP_WORDS
+
+    for group in parse_query(q).groups:
+        for term in group:
+            for word in term:
+                core = re.sub(r"^\W+|\W+$", "", word)
+                if core and any(ch.isalnum() for ch in core) and core not in STOP_WORDS:
+                    return True
+    return False
