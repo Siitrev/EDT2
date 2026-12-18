@@ -138,8 +138,11 @@ def test_real_service_pending_search_methods_not_fake(service: RealService) -> N
     assert service.search("test", SearchMethod.KEYWORD) == []
     assert service.search("test", SearchMethod.TFIDF) == []
     assert service.search("test", SearchMethod.SEMANTIC) == []
-    with pytest.raises(NotImplementedError):
-        service.compare("test")
+    comparison = service.compare("test")
+    assert comparison.rows == []
+    assert set(comparison.hits) == set(SearchMethod)
+    assert all(value == 0 for value in comparison.overlap.values())
+    assert all(value == 0.0 for value in comparison.jaccard.values())
 
 
 def test_on_corpus_changed_called_for_add_and_delete(service: RealService, tmp_path: Path, monkeypatch) -> None:
