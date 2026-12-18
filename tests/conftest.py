@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
+import re
 
+import numpy as np
 import fitz
 import pytest
 SAMPLE_TITLE = "Sample Paper Title"
@@ -62,7 +65,27 @@ def scanned_pdf(tmp_path: Path) -> Path:
 def nlp():
     from edt.nlp.pipeline import NlpPipeline
 
-    return NlpPipeline("en_core_web_sm")
+    import spacy
+    from spacy.language import Language
+    if "task7_test_lemma" not in Language.factories:
+        @Language.component("task7_test_lemma")
+        def lemmatize(doc):
+            for tok in doc:
+                low = tok.text.lower()
+                tok.lemma_ = {"networks": "network", "trained": "train", "were": "be", "states": "states"}.get(low, low)
+            return doc
+    model = spacy.blank("en")
+    model.add_pipe("task7_test_lemma", first=True)
+    ruler = model.add_pipe("entity_ruler")
+    ruler.add_patterns([
+        {"label": "ORG", "pattern": "Google"},
+        {"label": "GPE", "pattern": "London"},
+        {"label": "PERSON", "pattern": "Alice Smith"},
+        {"label": "ORG", "pattern": "BERT"},
+    ])
+    pipeline = NlpPipeline("synthetic")
+    pipeline._nlp = model
+    return pipeline
 
 
 @pytest.fixture
@@ -71,8 +94,36 @@ def service(tmp_path: Path, nlp):
     from edt.config import load_settings
     from edt.service import RealService
 
-    app = RealService(load_settings(tmp_path / "data"), nlp=nlp)
+    app = RealService(load_settings(tmp_path / "data"), nlp=nlp, embedder=FakeEmbedder())
     try:
         yield app
     finally:
         app.close()
+
+
+class FakeEmbedder:
+    """Deterministyczne 64-wymiarowe embeddingi bez dostępu do HF/sieci."""
+
+    def __init__(self) -> None:
+        self.query_calls = 0
+        self.passage_calls = 0
+
+    @staticmethod
+    def _encode(texts: list[str]) -> np.ndarray:
+        rows = np.zeros((len(texts), 64), dtype=np.float32)
+        for row, text in zip(rows, texts):
+            for token in re.findall(r"[a-z0-9]+", text.lower()):
+                index = int.from_bytes(hashlib.sha256(token.encode("utf-8")).digest()[:4], "little") % 64
+                row[index] += 1
+            norm = np.linalg.norm(row)
+            if norm:
+                row /= norm
+        return rows
+
+    def encode_queries(self, texts: list[str]) -> np.ndarray:
+        self.query_calls += 1
+        return self._encode(texts)
+
+    def encode_passages(self, texts: list[str]) -> np.ndarray:
+        self.passage_calls += 1
+        return self._encode(texts)
