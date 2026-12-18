@@ -82,7 +82,7 @@ uv run edt --fake --delay 0.5
 
 **Baza dokumentów.** Przyciskiem **Dodaj pliki…** wybierz jeden lub kilka anglojęzycznych plików `.txt`/`.pdf`. Opcja **Pobierz z arXiv…** przyjmuje zapytanie i limit od 1 do 100 publikacji. Można podejrzeć metadane oraz tekst z podświetlonymi encjami lub usunąć dokument. Import zwraca podsumowanie: dodane, pominięte i błędy. Identyczny plik (SHA-256) lub ten sam identyfikator arXiv nie jest dodawany ponownie.
 
-**Wyszukiwarka.** Wpisz zapytanie, wybierz metodę lub porównanie trzech metod, ustaw `top-k` i opcjonalnie filtr encji. W trybie porównania dostępne są rankingi, tabela pozycji i metryki podobieństwa list. Checkbox „Dopasowanie po lematach” dotyczy wyłącznie wyszukiwania słów kluczowych.
+**Wyszukiwarka.** Wpisz zapytanie, ustaw `top-k` i opcjonalnie filtr encji. Każde wyszukiwanie uruchamia wszystkie trzy metody naraz: ich rankingi widać obok siebie, a pod nimi tabelę pozycji i metryki podobieństwa list. Checkbox „Dopasowanie po lematach” dotyczy wyłącznie wyszukiwania słów kluczowych.
 
 **Encje NER.** Lista rozpoznanych encji z typami i licznościami, wyszukiwanie po nazwie i typie, lista dokumentów zawierających wybraną encję oraz najczęstsze encje. Dwuklik na dokumencie otwiera jego podgląd. W oknie pojedynczego dokumentu można uruchomić porównanie encji spaCy z modelem Hugging Face.
 
@@ -101,6 +101,17 @@ making language models cite their sources
 - **Keyword** - dopasowuje słowa/frazy; spacje i `AND` oznaczają koniunkcję, wielkie `OR` tworzy alternatywę. Można szukać w oryginalnym tekście albo po lematach. Ocena to liczba trafień pasujących terminów.
 - **TF-IDF** - pracuje na zlematyzowanym tekście bez stopwords; ranking powstaje na podstawie podobieństwa kosinusowego wektorów TF-IDF dokumentu i zapytania. Fragment kontekstu pochodzi z najlepiej dopasowanego chunka.
 - **Semantic (E5)** - porównuje wektor zapytania z embeddingami fragmentów. E5 dostaje prefiks `query: ` dla zapytań i `passage: ` dla dokumentów; embeddingi są normalizowane do długości 1. Wynikiem dokumentu jest **największe** podobieństwo spośród jego fragmentów. Wartości E5 skupiają się zwykle w przedziale ok. 0,7-0,9 nawet dla luźno powiązanych tekstów, więc liczy się kolejność dokumentów, a nie sama liczba.
+
+Orientacyjna interpretacja wyniku semantycznego (zmierzona na korpusie ok. 20 artykułów z arXiv):
+
+| Wynik | Znaczenie |
+| --- | --- |
+| poniżej 0,80 | szum: tyle dostają nawet zapytania zupełnie niezwiązane z korpusem |
+| 0,80-0,85 | słabe dopasowanie: fragment ogólnie z tej samej dziedziny |
+| powyżej 0,85 | wyraźne dopasowanie: fragment dotyczy tematu zapytania |
+| powyżej 0,95 | niemal identyczny tekst |
+
+Progi zależą od korpusu i zapytania, więc traktuj je jako wskazówkę, nie stałą granicę.
 
 Zapytanie bez treści (same stopwords lub operatory, np. `the of and`, `OR`, `AND OR`, sam cudzysłów) zwraca pustą listę we wszystkich trzech metodach.
 
