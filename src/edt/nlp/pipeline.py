@@ -20,6 +20,27 @@ if TYPE_CHECKING:
 
 MAX_BLOCK_CHARS = 5_000
 
+JUNK_ENTITY_KEYS = frozenset({
+    "fig", "figs", "figure", "figures", "al", "et al", "et", "eq", "eqs", "equation",
+    "vol", "phys", "rev", "lett", "tab", "table", "sec", "section", "ref", "refs",
+    "appendix", "app", "lemma", "theorem", "thm", "proof", "algorithm", "alg", "def",
+    "cf", "ibid", "pp", "no", "arxiv", "preprint", "proc", "conf", "suppl",
+})
+
+
+def is_junk_entity(key: str, label: str, text: str) -> bool:
+    """Encja-śmieć: skrót naukowy albo krótki skrót wielkimi literami jako osoba.
+
+    Prawdziwe krótkie nazwiska ("Oja") zostają; odrzucamy np. "RL" jako PERSON.
+    """
+    if key in JUNK_ENTITY_KEYS:
+        return True
+    if label == "PERSON" and " " not in key:
+        core = text.strip().rstrip(".")
+        if len(core) <= 2 or (core.isupper() and len(core) <= 4):
+            return True
+    return False
+
 
 @dataclass(frozen=True)
 class Analysis:
@@ -99,6 +120,8 @@ def normalize_entity(span: Span) -> str:
     # The leading definite article is not part of the normalized entity key.
     if lemmas and lemmas[0] == "the":
         lemmas.pop(0)
+    while len(lemmas) > 1 and lemmas[-1] in {"et", "al", "al."}:
+        lemmas.pop()
     return " ".join(lemmas).strip()
 
 
@@ -177,7 +200,7 @@ class NlpPipeline:
 
             for ent in doc.ents:
                 key = normalize_entity(ent)
-                if len(key) <= 1:
+                if len(key) <= 1 or is_junk_entity(key, ent.label_, ent.text):
                     continue
                 start = block_start + ent.start_char
                 end = block_start + ent.end_char

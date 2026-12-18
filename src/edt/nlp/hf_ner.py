@@ -49,6 +49,47 @@ def _blocks(text: str, max_chars: int = MAX_HF_BLOCK_CHARS) -> Iterator[tuple[st
         start = end
 
 
+def _token_blocks(
+    text: str, offsets: list[tuple[int, int]], max_tokens: int
+) -> Iterator[tuple[str, int]]:
+    """Dziel tekst na bloki po co najwyżej ``max_tokens`` tokenach tokenizera.
+
+    ``offsets`` to zakresy znaków tokenów (offset mapping). Cięcie wypada przed
+    tokenem zaczynającym nowe słowo, więc tokenizacja bloku daje te same tokeny.
+    Bloki są ciągłe: ich konkatenacja odtwarza cały tekst.
+    """
+    if max_tokens < 1:
+        raise ValueError("max_tokens musi być dodatnie")
+    n = len(offsets)
+    if n == 0:
+        if text:
+            yield text, 0
+        return
+    start_char, i = 0, 0
+    while i < n:
+        j = min(i + max_tokens, n)
+        if j < n:
+            # Cofnij cięcie do granicy słowa (token poprzedzony białym znakiem).
+            k = j
+            while k > i + 1 and not (offsets[k][0] > 0 and text[offsets[k][0] - 1].isspace()):
+                k -= 1
+            if k > i + 1 or (offsets[k][0] > 0 and text[offsets[k][0] - 1].isspace()):
+                j = k
+            end_char = offsets[j][0]
+        else:
+            end_char = len(text)
+        yield text[start_char:end_char], start_char
+        start_char, i = end_char, j
+
+
+def _model_token_limit(tokenizer) -> int:
+    """Limit tokenów treści: długość modelu bez [CLS]/[SEP] i z małym zapasem."""
+    max_len = getattr(tokenizer, "model_max_length", 512)
+    if not isinstance(max_len, int) or max_len <= 0 or max_len > 100_000:
+        max_len = 512
+    return max(16, min(max_len, 512) - 2 - 8)
+
+
 def _coarse_label(label: str) -> str | None:
     # W razie pipeline bez agregacji obsłuż również prefiksy BIO.
     label = re.sub(r"^[BI]-", "", label)
@@ -72,7 +113,9 @@ class HfNer:
                 "ner",
                 model=self.model_name,
                 tokenizer=self.model_name,
-                aggregation_strategy="simple",
+                # "simple" zwraca kawałki słów ("Artific", "ial"); "first"
+                # skleja podsłowa WordPiece w całe wyrazy.
+                aggregation_strategy="first",
                 device=0 if torch.cuda.is_available() else -1,
             )
         return self._pipeline
@@ -83,7 +126,7 @@ class HfNer:
 
         mentions: list[EntityMention] = []
         model = self.pipeline
-        for block, offset in _blocks(text):
+        for block, offset in self._split(model, text):
             for found in model(block):
                 try:
                     start, end = int(found["start"]), int(found["end"])
@@ -111,6 +154,20 @@ class HfNer:
                     )
                 )
         return mentions
+
+    @staticmethod
+    def _split(model, text: str) -> Iterator[tuple[str, int]]:
+        """Bloki wg tokenów modelu; bez tokenizera (np. w testach) wg znaków.
+
+        Pipeline transformers po cichu obcina wejście dłuższe niż 512 tokenów,
+        a 2000 znaków tekstu z wzorami i cytowaniami to nawet ~1000 tokenów.
+        """
+        tokenizer = getattr(model, "tokenizer", None)
+        if tokenizer is None:
+            return _blocks(text)
+        encoded = tokenizer(text, return_offsets_mapping=True, add_special_tokens=False)
+        offsets = [(int(s), int(e)) for s, e in encoded["offset_mapping"] if e > s]
+        return _token_blocks(text, offsets, _model_token_limit(tokenizer))
 
 
 def compare_ner(

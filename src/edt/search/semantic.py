@@ -12,12 +12,7 @@ from typing import Protocol
 
 import numpy as np
 
-try:
-    # W rzeczywistym środowisku jest zainstalowana zgodnie z pyproject.toml.
-    # Import opcjonalny pozwala uruchomić testy FakeEmbedder bez pobierania HF.
-    from sentence_transformers import SentenceTransformer
-except ImportError:  # pragma: no cover - środowisko testowe może nie mieć biblioteki
-    SentenceTransformer = None  # type: ignore[assignment,misc]
+SentenceTransformer = None
 
 
 class Embedder(Protocol):
@@ -37,19 +32,24 @@ class E5Embedder:
 
     def __init__(self, model_name: str, device: str | None = None):
         self.model_name = model_name
-        if device is None:
-            import torch
-
-            device = "cuda" if torch.cuda.is_available() else "cpu"
+        # None: wybór cuda/cpu przy ładowaniu modelu (import torch jest kosztowny).
         self.device = device
         self._model = None
         self._lock = RLock()
 
     def _get_model(self):
         if self._model is None:
-            if SentenceTransformer is None:
-                raise ImportError("Brak sentence-transformers. Uruchom uv sync.")
-            self._model = SentenceTransformer(self.model_name, device=self.device)
+            model_cls = SentenceTransformer
+            if model_cls is None:
+                try:
+                    from sentence_transformers import SentenceTransformer as model_cls
+                except ImportError as exc:  # pragma: no cover - zależność z pyproject.toml
+                    raise ImportError("Brak sentence-transformers. Uruchom uv sync.") from exc
+            if self.device is None:
+                import torch
+
+                self.device = "cuda" if torch.cuda.is_available() else "cpu"
+            self._model = model_cls(self.model_name, device=self.device)
         return self._model
 
     def _encode(self, texts: list[str], prefix: str) -> np.ndarray:
@@ -70,9 +70,6 @@ class E5Embedder:
                     )
                     break
                 except RuntimeError as exc:
-                    # Na mobilnej GTX 1650 (4 GB) batch=32 może nie zmieścić
-                    # się w VRAM. Najpierw próbujemy mniejsze partie na CUDA,
-                    # dopiero potem przenosimy model na CPU.
                     if self.device != "cuda" or "out of memory" not in str(exc).lower():
                         raise
                     import torch
@@ -125,8 +122,6 @@ class SemanticSearcher:
         if not np.all(np.isfinite(matrix)):
             raise ValueError("Embeddingi zawierają NaN lub inf")
 
-        # Umożliwia także bezpieczny odczyt embeddingów z bazy utworzonych
-        # wcześniej. Zerowe wektory nie generują dzielenia przez zero.
         norms = np.linalg.norm(matrix, axis=1, keepdims=True)
         matrix = np.divide(matrix, norms, out=np.zeros_like(matrix), where=norms > 0)
         with self._lock:

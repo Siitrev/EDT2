@@ -57,12 +57,8 @@ class NerTab(ttk.Frame):
         # --- dokumenty z encją ---
         docs_box = ttk.LabelFrame(left, text="Dokumenty z wybraną encją", padding=4)
         docs_box.pack(fill="both", expand=True, pady=(8, 0))
-        bar = ttk.Frame(docs_box)
-        bar.pack(fill="x")
-        ttk.Button(bar, text="Szukaj dokumentów z tą encją", command=self.search_with_entity).pack(side="left")
-        ttk.Button(bar, text="Otwórz dokument", command=self.open_selected_doc).pack(side="left", padx=6)
         self.doc_tree = make_tree(docs_box, [("title", "Dokument", 300), ("mentions", "Wystąpienia", 90)], height=6)
-        self.doc_tree.container.pack(fill="both", expand=True, pady=(4, 0))
+        self.doc_tree.container.pack(fill="both", expand=True)
         self.doc_tree.bind("<<TreeviewSelect>>", self._on_doc_select)
         self.doc_tree.bind("<Double-1>", lambda _e: self.open_selected_doc())
         self.context = make_readonly_text(docs_box, height=5)
@@ -139,8 +135,3 @@ class NerTab(ttk.Frame):
         sel = self.doc_tree.selection()
         if sel:
             self.app.open_document(int(sel[0]))
-
-    def search_with_entity(self) -> None:
-        e = self._selected_entity()
-        if e is not None:
-            self.app.show_search_with_filter(e.lemma_key, e.label)
