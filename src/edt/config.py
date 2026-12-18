@@ -1,5 +1,3 @@
-"""Ustawienia aplikacji: ścieżki danych, nazwy modeli, parametry fragmentacji."""
-
 from __future__ import annotations
 
 import os
@@ -24,10 +22,6 @@ class Settings:
 
 
 def load_settings(data_dir: Path | None = None) -> Settings:
-    """Buduje ustawienia i tworzy katalogi danych.
-
-    Kolejność dla katalogu danych: argument, zmienna ``EDT_DATA_DIR``, ``<projekt>/data``.
-    """
     if data_dir is None:
         env_dir = os.environ.get("EDT_DATA_DIR")
         data_dir = Path(env_dir) if env_dir else PROJECT_ROOT / "data"

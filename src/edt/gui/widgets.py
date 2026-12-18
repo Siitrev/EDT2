@@ -1,11 +1,8 @@
-"""Drobne pomocnicze widżety i stałe wspólne dla zakładek."""
-
 from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
 
-# Kolory wyróżnień encji (typy spaCy + zgrubne typy HF).
 ENTITY_COLORS: dict[str, str] = {
     "PERSON": "#ffd6a5",
     "PER": "#ffd6a5",
@@ -41,7 +38,6 @@ def make_tree(
     height: int = 10,
     stretch_first: bool = True,
 ) -> ttk.Treeview:
-    """Treeview z paskiem przewijania w ramce. `columns`: (id, nagłówek, szerokość)."""
     frame = ttk.Frame(parent)
     tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=height)
     for i, (cid, heading, width) in enumerate(columns):
@@ -60,7 +56,6 @@ def clear_tree(tree: ttk.Treeview) -> None:
 
 
 def make_readonly_text(parent: tk.Misc, height: int = 6, wrap: str = "word") -> tk.Text:
-    """Text z paskiem przewijania; `set_text_readonly` ustawia treść."""
     frame = ttk.Frame(parent)
     text = tk.Text(frame, height=height, wrap=wrap, state="disabled", padx=6, pady=4, font=("Segoe UI", 10))
     sb = ttk.Scrollbar(frame, orient="vertical", command=text.yview)

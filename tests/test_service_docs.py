@@ -1,5 +1,3 @@
-"""Task 7: import lokalnych dokumentów przez RealService, SQLite i spaCy."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -90,7 +88,7 @@ def test_delete_removes_doc_and_file(service: RealService, tmp_path: Path) -> No
     assert service.list_documents() == []
     assert not stored.exists()
     assert service.db.all_chunks() == [] and service.db.entities() == []
-    assert txt.exists()  # nie usuwamy oryginału użytkownika
+    assert txt.exists()
 
 
 def test_get_document_has_entities_with_valid_offsets(service: RealService, sample_pdf: Path) -> None:

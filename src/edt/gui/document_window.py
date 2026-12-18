@@ -1,5 +1,3 @@
-"""Okno szczegółów dokumentu: metadane, tekst z wyróżnionymi encjami, lista encji."""
-
 from __future__ import annotations
 
 import tkinter as tk

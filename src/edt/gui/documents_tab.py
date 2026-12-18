@@ -1,5 +1,3 @@
-"""Zakładka „Baza dokumentów”: lista, dodawanie (pliki, arXiv), usuwanie, otwieranie."""
-
 from __future__ import annotations
 
 import tkinter as tk
@@ -53,7 +51,6 @@ class DocumentsTab(ttk.Frame):
         self.tree.bind("<Double-1>", lambda _e: self.open_selected())
         self.tree.bind("<Delete>", lambda _e: self.delete_selected())
 
-    # --- akcje ---
     def refresh(self) -> None:
         self.app.runner.submit(self.app.service.list_documents, self._fill)
 
@@ -115,7 +112,7 @@ class DocumentsTab(ttk.Frame):
                 lambda progress: self.app.service.import_arxiv(query, count, progress),
             )
 
-    def _run_import(self, title: str, work) -> None:  # noqa: ANN001 - work(progress) -> AddReport
+    def _run_import(self, title: str, work) -> None:  # noqa: ANN001
         dialog = ProgressDialog(self, title)
         progress = self.app.runner.tk_callback(dialog.update_progress)
         self._set_buttons("disabled")

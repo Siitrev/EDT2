@@ -1,9 +1,3 @@
-"""SQLite: dokumenty, fragmenty (z embeddingami) i encje.
-
-Jedno połączenie współdzielone przez wątki (`check_same_thread=False`), każda
-operacja pod blokadą. Usunięcie dokumentu kaskadowo usuwa fragmenty i encje.
-"""
-
 from __future__ import annotations
 
 import sqlite3
@@ -123,11 +117,9 @@ class Database:
         with self._lock:
             self._conn.close()
 
-    # --- zapis ---
     def insert_document(
         self, row: NewDocumentRow, chunks: list[ChunkRow], entities: list[EntityMention]
     ) -> int:
-        """Wstawia dokument z fragmentami i encjami w jednej transakcji. Zwraca id."""
         added_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -155,7 +147,6 @@ class Database:
         return doc_id
 
     def delete_document(self, doc_id: int) -> None:
-        """Usuwa dokument (kaskadowo fragmenty i encje) oraz jego kopię w `files_dir`."""
         with self._lock, self._conn:
             row = self._conn.execute("SELECT file_path FROM documents WHERE id = ?", (doc_id,)).fetchone()
             self._conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
@@ -171,7 +162,6 @@ class Database:
                 [(np.asarray(vec, dtype=np.float32).tobytes(), chunk_id) for chunk_id, vec in pairs],
             )
 
-    # --- odczyt ---
     def exists(self, sha256: str | None = None, arxiv_id: str | None = None) -> bool:
         with self._lock:
             if sha256 and self._conn.execute("SELECT 1 FROM documents WHERE sha256 = ?", (sha256,)).fetchone():
@@ -217,7 +207,6 @@ class Database:
         ]
 
     def entities(self, doc_ids: set[int] | None = None) -> list[tuple[int, EntityMention]]:
-        """Encje spaCy, opcjonalnie tylko z podanych dokumentów."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM entities WHERE model = 'spacy' ORDER BY doc_id, start_char"
@@ -225,7 +214,6 @@ class Database:
         return [(r["doc_id"], _mention(r)) for r in rows if doc_ids is None or r["doc_id"] in doc_ids]
 
     def doc_ids_with_entity(self, f: EntityFilter) -> set[int]:
-        """Id dokumentów zawierających encję spełniającą filtr (klucz i/lub typ)."""
         sql = "SELECT DISTINCT doc_id FROM entities WHERE model = 'spacy'"
         params: list[str] = []
         if f.lemma_key:

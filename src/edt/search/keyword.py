@@ -1,10 +1,3 @@
-"""Wyszukiwanie po słowach kluczowych bez modeli generatywnych.
-
-Tryb dokładny używa wyrażeń regularnych w tekście źródłowym, a tryb
-lematów porównuje słowa zapytania z polem ``lemmas_all`` w SQLite.
-Interfejs i ranking są zgodne z kontraktem ``SearchHit`` GUI.
-"""
-
 from __future__ import annotations
 
 import re
@@ -18,8 +11,6 @@ from edt.storage.db import ChunkRow, Database
 
 
 def _pattern(words: list[str], lemma_mode: bool) -> Pattern[str]:
-    # W lematach słowa są rozdzielone pojedynczymi spacjami; w tekście
-    # oryginalnym dopuszczamy również wiele białych znaków.
     expression = r"\s+".join(re.escape(word) for word in words)
     if lemma_mode:
         return re.compile(r"(?<!\S)" + expression + r"(?!\S)")
@@ -37,7 +28,6 @@ def _chunk_snippet(
     chunks: list[ChunkRow],
     matched_groups: list[list[Pattern[str]]],
 ) -> str:
-    """Wybiera fragment o największej liczbie trafień zapytania."""
     if not chunks:
         return ""
 
@@ -48,19 +38,12 @@ def _chunk_snippet(
             for pattern in group
         )
 
-    best = max(chunks, key=score)  # zachowuje kolejność przy remisie
+    best = max(chunks, key=score)
     snippet = best.text[:300].strip()
     return snippet + ("…" if len(best.text) > 300 else "")
 
 
 class KeywordSearcher:
-    """Prosty ranking: liczba wystąpień termów w pasujących grupach OR.
-
-    Wyniki sortowane są malejąco po wyniku, potem rosnąco po identyfikatorze.
-    Wyszukiwarka nie przechowuje indeksu w pamięci, więc natychmiast widzi
-    dokumenty dodane/usunięte z SQLite.
-    """
-
     def __init__(self, db: Database, nlp: NlpPipeline):
         self.db = db
         self.nlp = nlp
@@ -83,8 +66,6 @@ class KeywordSearcher:
                 if words:
                     compiled.append(_pattern(words, lemma_mode))
                 else:
-                    # Brak lematów (np. sama interpunkcja) nie może uczynić
-                    # zapytania bardziej ogólnym; taki termin jest niewykonalny.
                     compiled = []
                     break
             if compiled:

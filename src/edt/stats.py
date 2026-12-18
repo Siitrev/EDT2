@@ -1,9 +1,3 @@
-"""Podstawowe statystyki anglojęzycznego korpusu dokumentów.
-
-Funkcja nie czyta bazy ani nie zależy od GUI.  Dane słów kluczowych
-pochodzą z bieżącego indeksu TF-IDF (surowa liczność lematów).
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -16,12 +10,6 @@ def compute_stats(
     top_terms: list[tuple[str, int]],
     label_counts: dict[str, int],
 ) -> CorpusStats:
-    """Zwróć statystyki dokumentów, bez modyfikowania danych wejściowych.
-
-    ``top_terms`` to 20 najczęstszych lematów bez stopwords, policzonych
-    przez ``TfidfSearcher.top_terms``. ``label_counts`` to wystąpienia
-    encji spaCy (nie liczba różnych encji ani dokumentów z encją).
-    """
     if not docs:
         return CorpusStats(
             n_docs=0,

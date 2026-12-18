@@ -1,5 +1,3 @@
-"""Task 11: model E5 (mock), trwałe embeddingi i ranking semantyczny."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -60,7 +58,6 @@ def test_ensure_embeddings_backfills_null(service: RealService, tmp_path: Path) 
     assert service.embedder.passage_calls == previous_calls + 1
     assert all(c.embedding is not None for c in service.db.all_chunks())
     assert len(service.semantic_searcher.chunk_ids) == len(service.db.all_chunks())
-    # Drugie wywołanie nie powinno ponownie uruchamiać modelu.
     service.ensure_embeddings()
     assert service.embedder.passage_calls == previous_calls + 1
 
@@ -114,7 +111,7 @@ def test_e5_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(semantic, "SentenceTransformer", MockSentenceTransformer)
     emb = E5Embedder("intfloat/multilingual-e5-base", device="cpu")
-    assert len(init_args) == 0  # lazy model load
+    assert len(init_args) == 0
     a = emb.encode_queries(["neural models"])
     b = emb.encode_passages(["A paper about neural models"])
     assert init_args == [("intfloat/multilingual-e5-base", "cpu")]
@@ -132,7 +129,7 @@ def test_reopen_uses_cached_embeddings(service: RealService, tmp_path: Path) -> 
     new_embedder = FakeEmbedder()
     reopened = RealService(service.settings, nlp=service.nlp, embedder=new_embedder)
     try:
-        assert new_embedder.passage_calls == 0  # nie przelicza zapisanych embeddingów
+        assert new_embedder.passage_calls == 0
         hits = reopened.search("scientific documents", SearchMethod.SEMANTIC)
         assert hits and hits[0].doc_id == doc_id
         assert new_embedder.query_calls == 1

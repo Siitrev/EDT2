@@ -1,5 +1,3 @@
-"""Zakładka „Encje NER”: lista encji, filtr typu, dokumenty z encją, najczęstsze encje."""
-
 from __future__ import annotations
 
 import tkinter as tk
@@ -31,7 +29,6 @@ class NerTab(ttk.Frame):
         paned.add(left, weight=3)
         paned.add(right, weight=2)
 
-        # --- filtr + lista encji ---
         form = ttk.Frame(left)
         form.pack(fill="x")
         ttk.Label(form, text="Typ:").pack(side="left")
@@ -54,7 +51,6 @@ class NerTab(ttk.Frame):
         self.entity_tree.container.pack(fill="both", expand=True, pady=(6, 0))
         self.entity_tree.bind("<<TreeviewSelect>>", self._on_entity_select)
 
-        # --- dokumenty z encją ---
         docs_box = ttk.LabelFrame(left, text="Dokumenty z wybraną encją", padding=4)
         docs_box.pack(fill="both", expand=True, pady=(8, 0))
         self.doc_tree = make_tree(docs_box, [("title", "Dokument", 300), ("mentions", "Wystąpienia", 90)], height=6)
@@ -64,7 +60,6 @@ class NerTab(ttk.Frame):
         self.context = make_readonly_text(docs_box, height=5)
         self.context.container.pack(fill="x", pady=(4, 0))
 
-        # --- najczęstsze encje ---
         top_box = ttk.LabelFrame(right, text="Najczęstsze encje", padding=4)
         top_box.pack(fill="both", expand=True)
         self.top_trees: dict[str, ttk.Treeview] = {}
@@ -74,7 +69,6 @@ class NerTab(ttk.Frame):
             tree.container.pack(fill="both", expand=True)
             self.top_trees[label] = tree
 
-    # --- odświeżanie ---
     def refresh(self) -> None:
         self.app.runner.submit(self.app.service.entity_labels, self._set_labels)
         self.refresh_entities()
@@ -103,7 +97,6 @@ class NerTab(ttk.Frame):
             for e in top.get(label, []):
                 tree.insert("", "end", values=(e.display_text, e.n_mentions))
 
-    # --- zdarzenia ---
     def _selected_entity(self) -> EntitySummary | None:
         sel = self.entity_tree.selection()
         return self._entities.get(sel[0]) if sel else None

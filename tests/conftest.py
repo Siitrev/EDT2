@@ -1,5 +1,3 @@
-"""Wspólne fixtures: generowane pliki PDF/TXT i model spaCy."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -90,7 +88,6 @@ def nlp():
 
 @pytest.fixture
 def service(tmp_path: Path, nlp):
-    """Osobna baza i katalog oryginałów dla każdego testu RealService."""
     from edt.config import load_settings
     from edt.service import RealService
 
@@ -102,8 +99,6 @@ def service(tmp_path: Path, nlp):
 
 
 class FakeEmbedder:
-    """Deterministyczne 64-wymiarowe embeddingi bez dostępu do HF/sieci."""
-
     def __init__(self) -> None:
         self.query_calls = 0
         self.passage_calls = 0

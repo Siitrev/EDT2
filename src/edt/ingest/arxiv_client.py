@@ -1,9 +1,3 @@
-"""Klient arXiv: wyszukiwanie publikacji oraz bezpieczne pobieranie PDF.
-
-Zgodny z arxiv.py 4.x: pobieranie odbywa się przez ``Result.pdf_url``,
-a nie przez usuniętą w 4.0 metodę ``Result.download_pdf``.
-"""
-
 from __future__ import annotations
 
 import os
@@ -25,12 +19,6 @@ class ArxivPaper:
 
 
 class ArxivClient:
-    """Wyszukuje publikacje przez API i pobiera ich PDF-y na dysk.
-
-    ``arxiv`` jest importowany dopiero podczas wyszukiwania. Dzięki temu testy
-    serwisu z wstrzykniętym klientem nie wymagają sieci ani działania API.
-    """
-
     def search(self, query: str, max_results: int) -> list[ArxivPaper]:
         import arxiv
 
@@ -42,8 +30,6 @@ class ArxivClient:
         )
         papers: list[ArxivPaper] = []
         for result in client.results(search):
-            # Identyfikatory arXiv mogą zawierać wersję, np. 2401.01234v2.
-            # Deduplikacja w bazie jest po identyfikatorze BEZ wersji.
             short_id = result.get_short_id()
             paper_id = re.sub(r"v\d+$", "", short_id)
             papers.append(
@@ -58,12 +44,6 @@ class ArxivClient:
         return papers
 
     def download(self, paper: ArxivPaper, dest_dir: Path) -> Path:
-        """Pobiera PDF do katalogu roboczego i zwraca ścieżkę.
-
-        Plik tymczasowy jest atomowo przenoszony po ukończeniu transferu.
-        Niepełne pliki są usuwane po błędzie; docelowy katalog nie zawiera
-        przerwanych pobrań.
-        """
         dest_dir = Path(dest_dir)
         dest_dir.mkdir(parents=True, exist_ok=True)
         parsed = urlsplit(paper.pdf_url)
@@ -71,7 +51,6 @@ class ArxivClient:
             "arxiv.org", "www.arxiv.org", "export.arxiv.org"
         }:
             raise ValueError("Nieprawidłowy adres PDF arXiv")
-        # ArXiv historycznie podawał także adresy HTTP; wymuszamy HTTPS.
         safe_url = urlunsplit(("https", parsed.netloc, parsed.path, parsed.query, ""))
         safe_id = re.sub(r"[^A-Za-z0-9._-]+", "_", paper.arxiv_id)
         if not safe_id or safe_id in {".", ".."}:

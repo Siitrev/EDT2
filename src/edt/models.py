@@ -1,8 +1,3 @@
-"""Kontrakt danych między warstwą `core` a GUI.
-
-Wszystkie struktury są niezmienne (frozen). GUI zna tylko te typy i `AppService`.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -22,7 +17,6 @@ METHOD_LABELS: dict[SearchMethod, str] = {
     SearchMethod.SEMANTIC: "Semantyczne",
 }
 
-# Kolejność par w ComparisonResult.overlap / jaccard.
 METHOD_PAIRS: list[tuple[SearchMethod, SearchMethod]] = [
     (SearchMethod.KEYWORD, SearchMethod.TFIDF),
     (SearchMethod.KEYWORD, SearchMethod.SEMANTIC),
@@ -30,15 +24,14 @@ METHOD_PAIRS: list[tuple[SearchMethod, SearchMethod]] = [
 ]
 
 ProgressFn = Callable[[int, int, str], None]
-"""(wykonane, wszystkie, komunikat)"""
 
 
 @dataclass(frozen=True)
 class DocumentInfo:
     id: int
     title: str
-    source: str  # "upload" | "arxiv"
-    file_type: str  # "pdf" | "txt"
+    source: str
+    file_type: str
     authors: str
     published: str | None
     arxiv_id: str | None
@@ -81,7 +74,7 @@ class SearchHit:
     title: str
     score: float
     snippet: str
-    rank: int  # od 1
+    rank: int
 
 
 @dataclass(frozen=True)
@@ -115,7 +108,7 @@ class EntityOccurrence:
     doc_id: int
     title: str
     n_mentions: int
-    snippets: list[str]  # max 3, ±80 znaków
+    snippets: list[str]
 
 
 @dataclass(frozen=True)
@@ -145,4 +138,4 @@ class CorpusStats:
 class AddReport:
     added: list[DocumentInfo]
     skipped: list[str]
-    errors: list[tuple[str, str]]  # (nazwa, komunikat)
+    errors: list[tuple[str, str]]

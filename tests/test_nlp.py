@@ -1,5 +1,3 @@
-"""Task 6: lemmatization and NER with exact source offsets (offline tests)."""
-
 from __future__ import annotations
 
 from edt.ingest.chunker import make_chunks

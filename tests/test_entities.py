@@ -1,8 +1,3 @@
-"""Task 13: grupowanie encji, filtr NER i porównanie spaCy/HuggingFace.
-
-Żaden test nie pobiera modeli ani nie korzysta z sieci.
-"""
-
 from __future__ import annotations
 
 import re
@@ -130,7 +125,7 @@ def test_compare_ner_overlap_logic() -> None:
     spacy = [
         _mention("Google", "ORG", 0, 6),
         _mention("Alice", "PERSON", 10, 15),
-        _mention("2026", "DATE", 20, 24),  # wyłączone z porównania
+        _mention("2026", "DATE", 20, 24),
         _mention("London", "GPE", 30, 36),
     ]
     hf = [
@@ -198,7 +193,7 @@ def test_hf_ner_predict_offsets_without_download() -> None:
         ]
 
     ner._pipeline = fake_pipe
-    text = "Some arbitrary words. " * 115 + "Google researches search."  # > 2000 znaków
+    text = "Some arbitrary words. " * 115 + "Google researches search."
     mentions = ner.predict(text)
     assert len(calls) >= 2
     assert len(mentions) == 1
@@ -236,7 +231,6 @@ def test_hf_pipeline_lazy_loading_cuda(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ner.predict("Hello World") == []
     assert seen[0][0] == ("ner",)
     assert seen[0][1]["device"] == 0
-    # "first" skleja podsłowa WordPiece w całe wyrazy ("Artific"+"ial" -> "Artificial").
     assert seen[0][1]["aggregation_strategy"] == "first"
     assert seen[0][1]["model"] == "dummy"
     assert ner.predict("Hello World") == []

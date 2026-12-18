@@ -1,5 +1,3 @@
-"""Zakładka „Statystyki”: liczby korpusu i wykresy matplotlib."""
-
 from __future__ import annotations
 
 import tkinter as tk

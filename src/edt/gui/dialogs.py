@@ -1,5 +1,3 @@
-"""Okna dialogowe: pobieranie z arXiv i postęp operacji."""
-
 from __future__ import annotations
 
 import tkinter as tk
@@ -9,8 +7,6 @@ from edt.models import AddReport
 
 
 class ArxivDialog(tk.Toplevel):
-    """Modalne okno: zapytanie + liczba wyników. Wynik w `self.result` albo None."""
-
     def __init__(self, parent: tk.Misc) -> None:
         super().__init__(parent)
         self.title("Pobierz z arXiv")
@@ -58,13 +54,11 @@ class ArxivDialog(tk.Toplevel):
 
 
 class ProgressDialog(tk.Toplevel):
-    """Okno postępu. `update_progress` wołać w wątku Tk (np. przez `runner.tk_callback`)."""
-
     def __init__(self, parent: tk.Misc, title: str) -> None:
         super().__init__(parent)
         self.title(title)
         self.resizable(False, False)
-        self.protocol("WM_DELETE_WINDOW", lambda: None)  # zamykane przez kod po zakończeniu
+        self.protocol("WM_DELETE_WINDOW", lambda: None)
         body = ttk.Frame(self, padding=12)
         body.pack(fill="both", expand=True)
         self.message_var = tk.StringVar(value="Start…")

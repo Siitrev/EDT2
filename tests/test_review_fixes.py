@@ -1,5 +1,3 @@
-"""Regresje dla uwag z przeglądu kodu zadań 5–15."""
-
 from __future__ import annotations
 
 import re
@@ -27,8 +25,6 @@ def _add(service: RealService, tmp_path: Path, name: str, text: str) -> int:
     return report.added[0].id
 
 
-# --- bramka zapytań bez treści (Review Focus #3) ---
-
 @pytest.mark.parametrize("query", ["the of and", "OR", "AND OR", '"', "the", '"the of"'])
 @pytest.mark.parametrize("method", list(SearchMethod))
 def test_contentless_query_returns_empty_for_every_method(service, tmp_path, query, method):
@@ -48,8 +44,6 @@ def test_query_with_content_word_still_searches_all_methods(service, tmp_path):
     for method in SearchMethod:
         assert service.search("the network", method), method
 
-
-# --- bibliografia bez samodzielnego nagłówka "References" ---
 
 BODY = "Neural networks learn representations from data in many settings. " * 40
 REFS = "".join(f"[{i}] A. Author{i}, B. Writer, Phys. Rev. Lett. {i}, 100 (2019).\n" for i in range(1, 13))
@@ -84,8 +78,6 @@ def test_clean_text_removes_bracket_reference_run():
     out = clean_text(BODY + "\n" + REFS, strip_references=True)
     assert "Author5" not in out
 
-
-# --- szum w encjach: "Fig.", "et al.", skróty czasopism ---
 
 def _ruler_pipeline(patterns):
     import spacy
@@ -132,8 +124,6 @@ def test_trailing_et_al_is_not_part_of_entity_key():
     assert keys == ["stanley"]
 
 
-# --- szybki start: ciężkie biblioteki ładowane dopiero przy użyciu ---
-
 def test_creating_real_service_does_not_import_heavy_ml_libraries(tmp_path):
     code = (
         "import sys\n"
@@ -149,11 +139,7 @@ def test_creating_real_service_does_not_import_heavy_ml_libraries(tmp_path):
     assert out.stdout.strip() == "", f"zaimportowane przy starcie: {out.stdout.strip()}"
 
 
-# --- HF NER: bloki mieszczące się w limicie tokenów modelu ---
-
 class _SubwordTokenizer:
-    """Tnie każde słowo na kawałki po 2 znaki, jak gęsty tokenizer WordPiece."""
-
     model_max_length = 512
 
     def __call__(self, text, return_offsets_mapping=False, add_special_tokens=True):
@@ -180,7 +166,6 @@ class _FakeHfPipeline:
 
 
 def test_hf_blocks_respect_token_limit_and_keep_every_entity():
-    # 2000 znaków takiego tekstu to ~1000 tokenów: stary podział po znakach obcinał końcówkę bloku.
     text = " ".join(f"eq{i:03d} Google" for i in range(400))
     pipe = _FakeHfPipeline()
     ner = HfNer("dummy")

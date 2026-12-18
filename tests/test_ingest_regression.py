@@ -1,5 +1,3 @@
-"""Dodatkowe przypadki brzegowe względem istniejących tests/test_ingest.py."""
-
 import pytest
 
 from edt.ingest.chunker import make_chunks

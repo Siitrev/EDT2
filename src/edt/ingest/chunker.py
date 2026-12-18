@@ -1,5 +1,3 @@
-"""Fragmentacja dokumentów na nakładające się okna słów z offsetami znaków."""
-
 from __future__ import annotations
 
 import re
@@ -15,11 +13,6 @@ class Chunk:
 
 
 def make_chunks(text: str, words: int = 200, stride: int = 150) -> list[Chunk]:
-    """Zwróć fragmenty bez zmiany tekstu i pozycji znakowych.
-
-    Indeksy okien to 0, stride, 2*stride itd. Ostatnie okno może być
-    krótsze; jest kończone dokładnie na ostatnim słowie dokumentu.
-    """
     if words <= 0 or stride <= 0:
         raise ValueError("Liczba słów i krok fragmentacji muszą być dodatnie")
 

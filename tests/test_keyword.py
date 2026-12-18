@@ -1,5 +1,3 @@
-"""Task 9: parser AND/OR, ranking słów kluczowych, lematy i filtr encji."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -22,12 +20,6 @@ def _add(service: RealService, tmp_path: Path, filename: str, text: str) -> int:
 
 @pytest.fixture
 def corpus(service: RealService, tmp_path: Path):
-    """Korpus z deterministycznym NER niezależnym od przewidywań spaCy.
-
-    Mały model statystyczny nie gwarantuje przypisania etykiety ORG do
-    `Google` w każdym kontekście. Lokalny EntityRuler działa jedynie w tej
-    fixture, a produkcyjny pipeline pozostaje nietknięty.
-    """
     nlp = service.nlp.nlp
     ruler_name = "task9_test_entity_ruler"
     ruler = nlp.add_pipe(
@@ -59,7 +51,6 @@ def corpus(service: RealService, tmp_path: Path):
                 "Researchers investigate encryption and application security models.",
             ),
         }
-        # Sprawdza faktyczny zapis encji do SQLite, zanim przetestujemy filtr.
         for doc_key, expected_label, expected_key in (
             ("neural", "ORG", "google"),
             ("transformer", "ORG", "google"),
