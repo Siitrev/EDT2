@@ -1,14 +1,23 @@
-"""Fasada aplikacji: jedyny punkt wejścia GUI do logiki.
+"""Kontrakt warstwy aplikacji i serwis pracujący na prawdziwej bazie SQLite.
 
-`AppService` to kontrakt. `FakeService` (edt.fake_service) implementuje go na danych
-przykładowych, `RealService` (dodawany w kolejnych zadaniach) na prawdziwej bazie.
+GUI komunikuje się wyłącznie przez AppService; ten moduł nie importuje Tkinter.
+Task 7 obsługuje dokumenty. Wyszukiwanie, import arXiv i porównanie NER
+zostaną podłączone w następnych zadaniach.
 """
 
 from __future__ import annotations
 
+import hashlib
+import re
+import shutil
+import sqlite3
+from collections import Counter
 from pathlib import Path
 from typing import Protocol
 
+from edt.config import Settings
+from edt.ingest.chunker import make_chunks
+from edt.ingest.extract import ExtractionError, extract
 from edt.models import (
     AddReport,
     ComparisonResult,
@@ -23,6 +32,8 @@ from edt.models import (
     SearchHit,
     SearchMethod,
 )
+from edt.nlp.pipeline import NlpPipeline
+from edt.storage.db import ChunkRow, Database, NewDocumentRow
 
 
 class AppService(Protocol):
@@ -70,3 +81,216 @@ class AppService(Protocol):
 
     # --- statystyki ---
     def stats(self) -> CorpusStats: ...
+
+
+class _AlreadyImported(Exception):
+    """Sygnalizuje duplikat, aby dodać go do AddReport.skipped, nie errors."""
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class RealService:
+    """Dokumenty są trwałe w SQLite, a oryginały w settings.files_dir.
+
+    Analiza spaCy jest wykonywana tylko dla nowych, poprawnych dokumentów.
+    Operacje z GUI uruchamiane są na wątku BackgroundRunner.
+    """
+
+    def __init__(self, settings: Settings, nlp: NlpPipeline | None = None) -> None:
+        self.settings = settings
+        self.settings.files_dir.mkdir(parents=True, exist_ok=True)
+        self.db = Database(settings.db_path, files_dir=settings.files_dir)
+        self.nlp = nlp if nlp is not None else NlpPipeline(settings.spacy_model)
+
+    def initialize_models(self) -> None:
+        """Wczytaj model spaCy; GUI wywołuje to w pojedynczym wątku roboczym."""
+        _ = self.nlp.nlp
+
+    def close(self) -> None:
+        self.db.close()
+
+    def list_documents(self) -> list[DocumentInfo]:
+        return self.db.list_documents()
+
+    def get_document(self, doc_id: int) -> Document:
+        return self.db.get_document(doc_id)
+
+    def _on_corpus_changed(self) -> None:
+        """Hook do przebudowy indeksów w zadaniach TF-IDF i semantyki."""
+
+    def _copy_path(self, source: Path, sha256: str) -> Path:
+        """Nie nadpisuj istniejących plików przy kolizji skrótu nazwy."""
+        name = source.name
+        for width in (8, 12, 16, 32, 64):
+            target = self.settings.files_dir / f"{sha256[:width]}_{name}"
+            if not target.exists():
+                return target
+            if target.is_file() and _sha256(target) == sha256:
+                # Stara kopia tego samego pliku, np. po przerwanym dodawaniu.
+                return target
+        raise OSError(f"Nie można znaleźć bezpiecznej nazwy kopii dla {name}")
+
+    def _ingest(self, path: Path, meta_override: dict | None = None) -> DocumentInfo:
+        """Wspólny import pliku/arXiv (rozszerzany w Task 8).
+
+        Najpierw walidacja i analiza, następnie kopia oryginału i jedna
+        transakcja SQLite. Nie zostawiamy pliku przy błędnej ekstrakcji.
+        """
+        path = Path(path)
+        meta = meta_override or {}
+        digest = _sha256(path)
+        if self.db.exists(sha256=digest, arxiv_id=meta.get("arxiv_id")):
+            raise _AlreadyImported(f"Dokument już istnieje: {path.name}")
+
+        raw = extract(path, strip_references=self.settings.strip_references)
+        # extract() już wykonuje clean_text — ponowne czyszczenie zmieniałoby
+        # offsety znaków i niepotrzebnie przetwarzało tekst drugi raz.
+        text = raw.text
+        chunks = make_chunks(text, words=self.settings.chunk_words, stride=self.settings.chunk_stride)
+        analysis = self.nlp.analyze(text, chunks)
+        if len(analysis.chunk_lemmas) != len(chunks):
+            raise ValueError("NLP zwróciło nieprawidłową liczbę fragmentów")
+
+        prepared_chunks = [
+            ChunkRow(
+                idx=chunk.idx,
+                start_char=chunk.start,
+                end_char=chunk.end,
+                text=chunk.text,
+                lemmas_all=analysis.chunk_lemmas[i][0],
+                lemmas_filtered=analysis.chunk_lemmas[i][1],
+            )
+            for i, chunk in enumerate(chunks)
+        ]
+        destination = self._copy_path(path, digest)
+        made_copy = not destination.exists()
+        if made_copy:
+            try:
+                shutil.copy2(path, destination)
+            except Exception:
+                # copy2 może pozostawić niedokończony plik przy braku miejsca.
+                destination.unlink(missing_ok=True)
+                raise
+
+        try:
+            new = NewDocumentRow(
+                title=str(meta.get("title") or raw.title),
+                source=str(meta.get("source") or "upload"),
+                file_type=raw.file_type,
+                authors=str(meta.get("authors") if meta.get("authors") is not None else raw.authors),
+                published=meta.get("published"),
+                arxiv_id=meta.get("arxiv_id"),
+                file_path=str(destination.resolve()),
+                sha256=digest,
+                n_words=len(re.findall(r"\S+", text)),
+                n_pages=raw.n_pages,
+                text=text,
+                lemmas_all=analysis.lemmas_all,
+                lemmas_filtered=analysis.lemmas_filtered,
+            )
+            doc_id = self.db.insert_document(new, prepared_chunks, analysis.entities)
+        except Exception:
+            if made_copy:
+                destination.unlink(missing_ok=True)
+            raise
+
+        return self.db.get_document(doc_id).info
+
+    def add_files(self, paths: list[Path], progress: ProgressFn | None = None) -> AddReport:
+        added: list[DocumentInfo] = []
+        skipped: list[str] = []
+        errors: list[tuple[str, str]] = []
+        total = len(paths)
+
+        for done, supplied_path in enumerate(paths, start=1):
+            path = Path(supplied_path)
+            try:
+                info = self._ingest(path)
+            except _AlreadyImported:
+                skipped.append(path.name)
+                message = f"Pominięto duplikat: {path.name}"
+            except sqlite3.IntegrityError as exc:
+                # Duplikat pojawiający się między sprawdzeniem a INSERT.
+                if "UNIQUE constraint failed" in str(exc):
+                    skipped.append(path.name)
+                    message = f"Pominięto duplikat: {path.name}"
+                else:
+                    errors.append((path.name, str(exc)))
+                    message = f"Błąd: {path.name}"
+            except ExtractionError as exc:
+                errors.append((path.name, str(exc)))
+                message = f"Nie można dodać {path.name}: {exc}"
+            except Exception as exc:  # noqa: BLE001 - błędy są raportowane per plik
+                errors.append((path.name, str(exc)))
+                message = f"Błąd: {path.name}"
+            else:
+                added.append(info)
+                message = f"Dodano: {path.name}"
+                self._on_corpus_changed()
+            finally:
+                if progress is not None:
+                    progress(done, total, message)
+
+        return AddReport(added=added, skipped=skipped, errors=errors)
+
+    def delete_document(self, doc_id: int) -> None:
+        self.db.delete_document(doc_id)
+        self._on_corpus_changed()
+
+    def import_arxiv(self, query: str, max_results: int, progress: ProgressFn | None = None) -> AddReport:
+        # Task 8 doda klienta, obsługę partii i progress.
+        return AddReport(added=[], skipped=[], errors=[("arXiv", "Import z arXiv będzie dostępny od zadania 8.")])
+
+    def search(
+        self, query: str, method: SearchMethod, top_k: int = 10,
+        entity_filter: EntityFilter | None = None, lemma_mode: bool = True,
+    ) -> list[SearchHit]:
+        raise NotImplementedError("Wyszukiwanie w prawdziwej bazie będzie dostępne w zadaniach 9–11.")
+
+    def compare(
+        self, query: str, top_k: int = 10, entity_filter: EntityFilter | None = None,
+        lemma_mode: bool = True,
+    ) -> ComparisonResult:
+        raise NotImplementedError("Porównanie rankingów będzie dostępne od zadania 12.")
+
+    def entity_labels(self) -> list[str]:
+        return sorted({entry.label for _, entry in self.db.entities()})
+
+    def list_entities(
+        self, label: str | None = None, text_query: str | None = None, limit: int = 500,
+    ) -> list[EntitySummary]:
+        # Task 13: agregacja i filtrowanie encji.
+        return []
+
+    def documents_with_entity(self, lemma_key: str, label: str) -> list[EntityOccurrence]:
+        return []
+
+    def top_entities(self, labels: list[str], n: int = 10) -> dict[str, list[EntitySummary]]:
+        return {label: [] for label in labels}
+
+    def compare_ner(self, doc_id: int) -> NerComparison:
+        raise NotImplementedError("Porównanie spaCy z HuggingFace NER będzie dostępne od zadania 13.")
+
+    def stats(self) -> CorpusStats:
+        """Rzeczywiste podstawowe liczby, bez top-termów (zostaną dodane w T14)."""
+        docs = self.db.list_documents()
+        lengths = [doc.n_words for doc in docs]
+        source_counts = dict(Counter(doc.source for doc in docs))
+        label_counts = dict(Counter(entry.label for _, entry in self.db.entities()))
+        return CorpusStats(
+            n_docs=len(docs),
+            n_words_total=sum(lengths),
+            words_min=min(lengths, default=0),
+            words_max=max(lengths, default=0),
+            words_mean=sum(lengths) / len(lengths) if lengths else 0.0,
+            doc_lengths=lengths,
+            top_terms=[],
+            label_counts=label_counts,
+            source_counts=source_counts,
+        )

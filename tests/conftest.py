@@ -6,7 +6,6 @@ from pathlib import Path
 
 import fitz
 import pytest
-
 SAMPLE_TITLE = "Sample Paper Title"
 BODY_LINES = [
     "Sample Paper Title",
@@ -26,7 +25,6 @@ REFERENCE_LINES = [
     "[2] Jones2019 Devlin et al. BERT. NAACL 2019.",
 ]
 
-
 def _write_lines(page: fitz.Page, lines: list[str], y: float = 72) -> None:
     for line in lines:
         page.insert_text((72, y), line, fontsize=11)
@@ -42,7 +40,6 @@ def make_sample_pdf(path: Path) -> Path:
     doc.close()
     return path
 
-
 def make_scanned_pdf(path: Path) -> Path:
     doc = fitz.open()
     page = doc.new_page()
@@ -53,19 +50,29 @@ def make_scanned_pdf(path: Path) -> Path:
     doc.close()
     return path
 
-
 @pytest.fixture
 def sample_pdf(tmp_path: Path) -> Path:
     return make_sample_pdf(tmp_path / "sample.pdf")
 
-
 @pytest.fixture
 def scanned_pdf(tmp_path: Path) -> Path:
     return make_scanned_pdf(tmp_path / "scanned.pdf")
-
 
 @pytest.fixture(scope="session")
 def nlp():
     from edt.nlp.pipeline import NlpPipeline
 
     return NlpPipeline("en_core_web_sm")
+
+
+@pytest.fixture
+def service(tmp_path: Path, nlp):
+    """Osobna baza i katalog oryginałów dla każdego testu RealService."""
+    from edt.config import load_settings
+    from edt.service import RealService
+
+    app = RealService(load_settings(tmp_path / "data"), nlp=nlp)
+    try:
+        yield app
+    finally:
+        app.close()
