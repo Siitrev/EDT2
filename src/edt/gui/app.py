@@ -16,11 +16,10 @@ from edt.service import AppService
 
 
 class MainWindow:
-    def __init__(self, root: tk.Tk, service: AppService, status_note: str = "") -> None:
+    def __init__(self, root: tk.Tk, service: AppService) -> None:
         self.root = root
         self.service = service
         self.runner = BackgroundRunner(root)
-        self._status_note = status_note
         self._loading_models = False
         root.title("EDT — baza dokumentów, wyszukiwanie, NER")
         root.geometry("1280x860")
@@ -70,17 +69,11 @@ class MainWindow:
     def open_document(self, doc_id: int) -> DocumentWindow:
         return open_document_window(self.root, self.service, self.runner, doc_id)
 
-    def show_search_with_filter(self, lemma_key: str, label: str) -> None:
-        self.search_tab.set_entity_filter(lemma_key, label)
-        self.notebook.select(self.search_tab)
-
     def runner_error(self, exc: Exception) -> None:
         messagebox.showerror("Błąd", f"{type(exc).__name__}: {exc}", parent=self.root)
 
     def _on_busy(self, busy: bool) -> None:
         text = "Ładowanie modeli…" if self._loading_models else ("Pracuję…" if busy else "Gotowe.")
-        if self._status_note:
-            text += f"   ({self._status_note})"
         self.status_var.set(text)
         try:
             self.root.configure(cursor="watch" if busy else "")
@@ -88,16 +81,16 @@ class MainWindow:
             pass
 
 
-def build_service(fake: bool, delay: float) -> tuple[AppService, str]:
+def build_service(fake: bool, delay: float) -> AppService:
     if fake:
         from edt.fake_service import FakeService
 
-        return FakeService(delay=delay), "tryb --fake: dane przykładowe"
+        return FakeService(delay=delay)
 
     from edt.config import load_settings
     from edt.service import RealService
 
-    return RealService(load_settings()), "baza SQLite: prawdziwe dokumenty"
+    return RealService(load_settings())
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -105,9 +98,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--fake", action="store_true", help="dane przykładowe zamiast prawdziwej bazy")
     parser.add_argument("--delay", type=float, default=0.0, help="sztuczne opóźnienie FakeService (s)")
     args = parser.parse_args(argv)
-    service, note = build_service(args.fake, args.delay)
+    service = build_service(args.fake, args.delay)
     root = tk.Tk()
-    MainWindow(root, service, status_note=note)
+    MainWindow(root, service)
     root.mainloop()
 
 
