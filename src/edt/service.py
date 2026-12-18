@@ -2,7 +2,7 @@
 
 GUI komunikuje się wyłącznie przez AppService; ten moduł nie importuje Tkinter.
 Taski 7–8 obsługują dokumenty i import z arXiv. Task 9 dodaje
-wyszukiwanie po słowach kluczowych; kolejne metody dojdą później.
+wyszukiwanie po słowach kluczowych, a Task 10 indeks TF-IDF.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from edt.models import (
 )
 from edt.nlp.pipeline import NlpPipeline
 from edt.search.keyword import KeywordSearcher
+from edt.search.tfidf import TfidfSearcher
 from edt.storage.db import ChunkRow, Database, NewDocumentRow
 
 
@@ -115,6 +116,9 @@ class RealService:
         self.nlp = nlp if nlp is not None else NlpPipeline(settings.spacy_model)
         self.arxiv = arxiv if arxiv is not None else ArxivClient()
         self.keyword_searcher = KeywordSearcher(self.db, self.nlp)
+        self.tfidf_searcher = TfidfSearcher()
+        # Baza mogła zawierać dokumenty już przed ponownym uruchomieniem GUI.
+        self._on_corpus_changed()
 
     def initialize_models(self) -> None:
         """Wczytaj model spaCy; GUI wywołuje to w pojedynczym wątku roboczym."""
@@ -130,7 +134,17 @@ class RealService:
         return self.db.get_document(doc_id)
 
     def _on_corpus_changed(self) -> None:
-        """Hook do przebudowy indeksów w zadaniach TF-IDF i semantyki."""
+        """Rebuild TF-IDF from SQLite whenever documents change (Task 10).
+
+        Task 11 will also refresh the semantic index here.
+        """
+        docs = self.db.all_docs_lemmas("filtered")
+        chunks = [
+            (chunk.id, chunk.doc_id, chunk.lemmas_filtered)
+            for chunk in self.db.all_chunks()
+            if chunk.id is not None and chunk.doc_id is not None
+        ]
+        self.tfidf_searcher.fit(docs, chunks)
 
     def _copy_path(self, source: Path, sha256: str) -> Path:
         """Nie nadpisuj istniejących plików przy kolizji skrótu nazwy."""
@@ -319,22 +333,46 @@ class RealService:
         self, query: str, method: SearchMethod, top_k: int = 10,
         entity_filter: EntityFilter | None = None, lemma_mode: bool = True,
     ) -> list[SearchHit]:
-        """Wyszukaj w SQLite. Task 9: metoda KEYWORD.
+        """Search with keyword matching or cosine similarity (TF-IDF).
 
-        Filtr encji ogranicza korpus przed rankingiem. Metody TF-IDF i
-        semantyczna zostaną dodane w zadaniach 10 i 11.
+        Entity filtering restricts candidates consistently for both methods.
+        Semantic search is introduced in Task 11.
         """
-        if method != SearchMethod.KEYWORD:
-            raise NotImplementedError("Metody TF-IDF i semantyczna pojawią się w zadaniach 10–11.")
+        if method == SearchMethod.SEMANTIC:
+            raise NotImplementedError("Wyszukiwanie semantyczne pojawi się w zadaniu 11.")
+        if method not in (SearchMethod.KEYWORD, SearchMethod.TFIDF):
+            raise ValueError(f"Nieznana metoda wyszukiwania: {method}")
         if not query.strip() or top_k <= 0:
             return []
+
         doc_ids = (
             self.db.doc_ids_with_entity(entity_filter)
             if entity_filter is not None and not entity_filter.is_empty
             else None
         )
-        results = self.keyword_searcher.search(query, lemma_mode=lemma_mode, doc_ids=doc_ids)
-        return results[:top_k]
+        if method == SearchMethod.KEYWORD:
+            return self.keyword_searcher.search(query, lemma_mode=lemma_mode, doc_ids=doc_ids)[:top_k]
+
+        # Query lemmas are filtered by the same spaCy rules as the indexed docs.
+        query_lemmas = self.nlp.lemmatize_query(query)[1]
+        if not query_lemmas:
+            return []
+        ranked = self.tfidf_searcher.search(query_lemmas, doc_ids=doc_ids)[:top_k]
+        if not ranked:
+            return []
+
+        infos = {doc.id: doc for doc in self.db.list_documents()}
+        chunks = {chunk.id: chunk.text for chunk in self.db.all_chunks()}
+        return [
+            SearchHit(
+                doc_id=doc_id,
+                title=infos[doc_id].title,
+                score=score,
+                snippet=(chunks.get(chunk_id, "")[:300].strip() if chunk_id is not None else ""),
+                rank=index,
+            )
+            for index, (doc_id, score, chunk_id) in enumerate(ranked, start=1)
+        ]
 
     def compare(
         self, query: str, top_k: int = 10, entity_filter: EntityFilter | None = None,
