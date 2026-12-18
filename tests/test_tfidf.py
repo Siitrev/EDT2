@@ -1,5 +1,3 @@
-"""Task 10: TF-IDF ranking, chunks, empty corpus and index invalidation."""
-
 from __future__ import annotations
 
 import math
@@ -81,8 +79,6 @@ def test_scores_finite_and_descending(service: RealService, corpus: dict[str, in
 
 
 def test_snippet_from_best_chunk(service: RealService, tmp_path: Path) -> None:
-    # 450 words -> three chunks at 0, 150, 300. Only the last one
-    # contains unique word "quasar" and should be the snippet source.
     words = ["ordinary"] * 310 + ["quasar"] * 20 + ["astronomy"] * 120
     doc_id = _add(service, tmp_path, "long.txt", " ".join(words))
     hits = service.search("quasar astronomy", SearchMethod.TFIDF)
@@ -97,8 +93,6 @@ def test_snippet_from_best_chunk(service: RealService, tmp_path: Path) -> None:
 
 
 def test_entity_filter_applies(service: RealService, tmp_path: Path) -> None:
-    # No dependence on statistical NER predictions: a controlled rule is
-    # attached only within this test. Production spaCy is unchanged.
     nlp = service.nlp.nlp
     name = "task10_entity_rule"
     ruler = nlp.add_pipe("entity_ruler", name=name, last=True,

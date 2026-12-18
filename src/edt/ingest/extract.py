@@ -1,5 +1,3 @@
-"""Bezpieczna ekstrakcja warstwy tekstowej PDF oraz plików TXT."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,7 +18,7 @@ class RawDocument:
 
 
 class ExtractionError(Exception):
-    """Dokumentu nie można dodać do korpusu (np. skan bez OCR)."""
+    pass
 
 
 def _extract_pdf(path: Path, *, remove_references: bool) -> RawDocument:
@@ -63,10 +61,6 @@ def _extract_txt(path: Path, *, remove_references: bool) -> RawDocument:
 
 
 def extract(path: Path, *, strip_references: bool = True) -> RawDocument:
-    """Odczytaj i wyczyść dokument. Bez tekstu/nieobsługiwane pliki odrzuć.
-
-    PDF musi posiadać warstwę tekstową; OCR celowo nie jest wykonywany.
-    """
     path = Path(path)
     extension = path.suffix.lower()
     if extension == ".pdf":

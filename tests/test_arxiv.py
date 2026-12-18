@@ -1,5 +1,3 @@
-"""Task 8: import arXiv z klientem zastępczym — bez sieci ani HF."""
-
 from __future__ import annotations
 
 import io
@@ -46,7 +44,6 @@ class FakeArxivClient:
             raise ConnectionError("Connection reset by peer")
         dest_dir.mkdir(parents=True, exist_ok=True)
         destination = dest_dir / f"{item.arxiv_id}.pdf"
-        # Unikalne metadane powodują różne SHA-256 pomimo tej samej treści.
         with fitz.open(self.source_pdf) as pdf:
             metadata = dict(pdf.metadata)
             metadata["title"] = item.title

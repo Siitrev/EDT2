@@ -1,5 +1,3 @@
-"""Task 12: ranking union, overlap@k, Jaccard@k, oraz RealService.compare."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -47,7 +45,7 @@ def test_missing_rank_is_none() -> None:
         M.TFIDF: [_hit(20, 1, "Alpha")],
         M.SEMANTIC: [],
     })
-    assert [row.doc_id for row in result.rows] == [20, 10]  # tytuł rozstrzyga remis
+    assert [row.doc_id for row in result.rows] == [20, 10]
     assert result.rows[0].ranks == {M.KEYWORD: None, M.TFIDF: 1, M.SEMANTIC: None}
     assert result.rows[1].ranks == {M.KEYWORD: 1, M.TFIDF: None, M.SEMANTIC: None}
     assert result.overlap[M.KEYWORD, M.TFIDF] == 0

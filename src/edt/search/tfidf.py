@@ -1,9 +1,3 @@
-"""TF-IDF ranking of English-language documents and their best text chunks.
-
-The input is already lemmatized and stopword-filtered by ``NlpPipeline``.
-The index is in memory; the source of truth remains SQLite.
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -15,14 +9,6 @@ from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
 
 class TfidfSearcher:
-    """Cosine-similarity search over documents with chunk-level snippets.
-
-    ``fit`` may be called repeatedly, including with an empty corpus.  The
-    vectorizer is fitted on DOCUMENTS only; chunks use the same vocabulary and
-    IDF, ensuring their scores are comparable within a document.  Scikit-learn
-    L2-normalizes each TF-IDF row by default.
-    """
-
     def __init__(self) -> None:
         self._lock = RLock()
         self._reset()
@@ -41,11 +27,6 @@ class TfidfSearcher:
         docs: list[tuple[int, str]],
         chunks: list[tuple[int, int, str]],
     ) -> None:
-        """Rebuild the index from ``(doc_id, lemmas_filtered)`` entries.
-
-        ``chunks`` contains ``(chunk_id, doc_id, lemmas_filtered)``.
-        An empty corpus or corpus containing only stopwords is valid.
-        """
         with self._lock:
             self._reset()
             if not docs:
@@ -63,7 +44,6 @@ class TfidfSearcher:
                 min_df=1,
             )
             doc_matrix = vectorizer.fit_transform(texts).tocsr()
-            # Use the exact same vocabulary for *raw* counts, not TF-IDF weights.
             counts = CountVectorizer(
                 token_pattern=r"\S+",
                 lowercase=False,
@@ -76,8 +56,6 @@ class TfidfSearcher:
                 if frequencies[index] > 0
             })
 
-            # Ignore orphan chunks; they must never produce snippets for a
-            # document that is not part of this index.
             valid = set(doc_ids)
             actual_chunks = [row for row in chunks if row[1] in valid]
             chunk_matrix = (
@@ -85,7 +63,6 @@ class TfidfSearcher:
                 if actual_chunks else None
             )
 
-            # Publish the fully-built index only after all computations succeed.
             self._vectorizer = vectorizer
             self._doc_ids = doc_ids
             self._doc_matrix = doc_matrix
@@ -99,12 +76,6 @@ class TfidfSearcher:
         query_lemmas: list[str],
         doc_ids: set[int] | None = None,
     ) -> list[tuple[int, float, int | None]]:
-        """Return ``(doc_id, cosine_score, best_chunk_id)`` sorted by score.
-
-        Excludes nonmatching documents, nonfinite/zero scores and documents
-        outside the optional entity-filtered set.  A score tie is resolved by
-        document id (and a chunk tie by its input order).
-        """
         if not query_lemmas or (doc_ids is not None and not doc_ids):
             return []
         with self._lock:
@@ -143,7 +114,6 @@ class TfidfSearcher:
             ]
 
     def top_terms(self, n: int) -> list[tuple[str, int]]:
-        """Most common lemmas (raw counts, descending), alphabetic tie break."""
         if n <= 0:
             return []
         with self._lock:

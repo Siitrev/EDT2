@@ -1,5 +1,3 @@
-"""Zakładka „Wyszukiwarka”: porównanie trzech metod obok siebie dla jednego zapytania."""
-
 from __future__ import annotations
 
 import tkinter as tk
@@ -28,7 +26,6 @@ def format_score(method: SearchMethod, score: float) -> str:
 
 
 def rank_delta(a: int | None, b: int | None) -> str:
-    """Różnica pozycji a−b; '—', gdy dokumentu brak w którejś liście."""
     if a is None or b is None:
         return "—"
     return f"{a - b:+d}" if a != b else "0"
@@ -40,7 +37,6 @@ class SearchTab(ttk.Frame):
         self.app = app
         self._hits: dict[str, SearchHit] = {}
 
-        # --- panel zapytania ---
         form = ttk.Frame(self)
         form.pack(fill="x")
         ttk.Label(form, text="Zapytanie:").grid(row=0, column=0, sticky="w")
@@ -73,7 +69,6 @@ class SearchTab(ttk.Frame):
         ttk.Button(filters, text="Wyczyść filtr", command=self.clear_filter).pack(side="left", padx=(8, 0))
         form.columnconfigure(1, weight=1)
 
-        # --- wyniki: trzy listy obok siebie ---
         lists = ttk.Frame(self)
         lists.pack(fill="both", expand=True, pady=(8, 0))
         self.method_trees: dict[SearchMethod, ttk.Treeview] = {}
@@ -88,7 +83,6 @@ class SearchTab(ttk.Frame):
             lists.columnconfigure(col, weight=1)
         lists.rowconfigure(0, weight=1)
 
-        # --- tabela porównawcza + metryki ---
         cmp_box = ttk.LabelFrame(self, text="Porównanie rankingów", padding=4)
         cmp_box.pack(fill="both", expand=True, pady=(8, 0))
         columns = [("title", "Dokument", 300)]
@@ -100,13 +94,11 @@ class SearchTab(ttk.Frame):
         self.metrics_var = tk.StringVar()
         ttk.Label(cmp_box, textvariable=self.metrics_var).pack(anchor="w", pady=(4, 0))
 
-        # --- fragment tekstu ---
         snip_box = ttk.LabelFrame(self, text="Fragment (zaznacz wynik; dwuklik otwiera dokument)", padding=4)
         snip_box.pack(fill="x", pady=(8, 0))
         self.snippet = make_readonly_text(snip_box, height=4)
         self.snippet.container.pack(fill="x")
 
-    # --- filtr encji ---
     def set_labels(self, labels: list[str]) -> None:
         self.label_combo.configure(values=[ALL_LABELS] + labels)
 
@@ -128,9 +120,7 @@ class SearchTab(ttk.Frame):
         )
         return None if f.is_empty else f
 
-    # --- wyszukiwanie ---
     def run_search(self) -> None:
-        """Zawsze porównanie trzech metod dla tego samego zapytania."""
         query = self.query_var.get().strip()
         if not query:
             return
@@ -187,7 +177,6 @@ class SearchTab(ttk.Frame):
         ]
         self.metrics_var.set(f"Top-{result.top_k}:   " + "   |   ".join(parts))
 
-    # --- zdarzenia list ---
     def _doc_id_from_iid(self, iid: str) -> int | None:
         try:
             return int(iid.split(":", 1)[1])

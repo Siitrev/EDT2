@@ -1,5 +1,3 @@
-"""Kontrakt AppService oraz implementacja serwisu z wyszukiwaniem i porównaniem rankingów."""
-
 from __future__ import annotations
 
 import hashlib
@@ -43,7 +41,6 @@ from edt.stats import compute_stats
 
 
 class AppService(Protocol):
-    # --- baza dokumentów ---
     def list_documents(self) -> list[DocumentInfo]: ...
 
     def get_document(self, doc_id: int) -> Document: ...
@@ -54,7 +51,6 @@ class AppService(Protocol):
 
     def delete_document(self, doc_id: int) -> None: ...
 
-    # --- wyszukiwanie ---
     def search(
         self,
         query: str,
@@ -72,7 +68,6 @@ class AppService(Protocol):
         lemma_mode: bool = True,
     ) -> ComparisonResult: ...
 
-    # --- encje ---
     def entity_labels(self) -> list[str]: ...
 
     def list_entities(
@@ -85,12 +80,11 @@ class AppService(Protocol):
 
     def compare_ner(self, doc_id: int) -> NerComparison: ...
 
-    # --- statystyki ---
     def stats(self) -> CorpusStats: ...
 
 
 class _AlreadyImported(Exception):
-    """Sygnalizuje duplikat, aby dodać go do AddReport.skipped, nie errors."""
+    pass
 
 
 def _sha256(path: Path) -> str:
@@ -102,12 +96,6 @@ def _sha256(path: Path) -> str:
 
 
 class RealService:
-    """Dokumenty są trwałe w SQLite, a oryginały w settings.files_dir.
-
-    Analiza spaCy jest wykonywana tylko dla nowych, poprawnych dokumentów.
-    Operacje z GUI uruchamiane są na wątku BackgroundRunner.
-    """
-
     def __init__(
         self, settings: Settings, nlp: NlpPipeline | None = None,
         arxiv: ArxivClient | None = None, embedder: Embedder | None = None,
@@ -118,22 +106,15 @@ class RealService:
         self.db = Database(settings.db_path, files_dir=settings.files_dir)
         self.nlp = nlp if nlp is not None else NlpPipeline(settings.spacy_model)
         self.arxiv = arxiv if arxiv is not None else ArxivClient()
-        # Właściwy model HF ładowany dopiero przy porównywaniu NER.
         self.hf_ner = hf_ner if hf_ner is not None else HfNer(settings.hf_ner_model)
         self.keyword_searcher = KeywordSearcher(self.db, self.nlp)
         self.tfidf_searcher = TfidfSearcher()
         self.semantic_searcher = SemanticSearcher()
-        # Model HF jest tworzony dopiero przy pierwszym kodowaniu.
-        # W testach podmieniamy go na FakeEmbedder, więc nie ma pobrań z sieci.
         self.embedder: Embedder = embedder if embedder is not None else E5Embedder(settings.embed_model)
-        # Baza mogła zawierać dokumenty już przed ponownym uruchomieniem GUI.
         self._on_corpus_changed()
 
     def initialize_models(self) -> None:
-        """Wczytaj model spaCy; GUI wywołuje to w pojedynczym wątku roboczym."""
         _ = self.nlp.nlp
-        # GUI uruchamia initialize_models na jedynym wątku roboczym.
-        # Uzupełniamy embeddingi starych dokumentów bez blokowania Tkintera.
         self.ensure_embeddings()
 
     def close(self) -> None:
@@ -146,7 +127,6 @@ class RealService:
         return self.db.get_document(doc_id)
 
     def _on_corpus_changed(self) -> None:
-        """Przebuduj oba indeksy z SQLite, bez pobierania modelu E5."""
         docs = self.db.all_docs_lemmas("filtered")
         all_chunks = self.db.all_chunks()
         chunks = [
@@ -159,7 +139,6 @@ class RealService:
             chunk for chunk in all_chunks
             if chunk.id is not None and chunk.doc_id is not None and chunk.embedding is not None
         ]
-        # Stary korpus może mieć częściowo uzupełnione wektory.
         if ready:
             dims = {int(chunk.embedding.size) for chunk in ready}
             if len(dims) != 1:
@@ -175,11 +154,6 @@ class RealService:
         )
 
     def ensure_embeddings(self) -> None:
-        """Dopisz brakujące wektory (np. po migracji z Task 10).
-
-        Liczymy w małych partiach, aby nie trzymać całego korpusu na GPU.
-        Każda partia jest od razu trwale zapisywana do SQLite.
-        """
         pending = [chunk for chunk in self.db.all_chunks() if chunk.embedding is None]
         if not pending:
             return
@@ -199,23 +173,16 @@ class RealService:
         return vectors
 
     def _copy_path(self, source: Path, sha256: str) -> Path:
-        """Nie nadpisuj istniejących plików przy kolizji skrótu nazwy."""
         name = source.name
         for width in (8, 12, 16, 32, 64):
             target = self.settings.files_dir / f"{sha256[:width]}_{name}"
             if not target.exists():
                 return target
             if target.is_file() and _sha256(target) == sha256:
-                # Stara kopia tego samego pliku, np. po przerwanym dodawaniu.
                 return target
         raise OSError(f"Nie można znaleźć bezpiecznej nazwy kopii dla {name}")
 
     def _ingest(self, path: Path, meta_override: dict | None = None) -> DocumentInfo:
-        """Wspólny import pliku/arXiv.
-
-        Najpierw walidacja i analiza, następnie kopia oryginału i jedna
-        transakcja SQLite. Nie zostawiamy pliku przy błędnej ekstrakcji.
-        """
         path = Path(path)
         meta = meta_override or {}
         digest = _sha256(path)
@@ -223,16 +190,12 @@ class RealService:
             raise _AlreadyImported(f"Dokument już istnieje: {path.name}")
 
         raw = extract(path, strip_references=self.settings.strip_references)
-        # extract() już wykonuje clean_text — ponowne czyszczenie zmieniałoby
-        # offsety znaków i niepotrzebnie przetwarzało tekst drugi raz.
         text = raw.text
         chunks = make_chunks(text, words=self.settings.chunk_words, stride=self.settings.chunk_stride)
         analysis = self.nlp.analyze(text, chunks)
         if len(analysis.chunk_lemmas) != len(chunks):
             raise ValueError("NLP zwróciło nieprawidłową liczbę fragmentów")
 
-        # Obliczenie przed transakcją: nie zostawiamy dokumentu bez
-        # embeddingów, gdy GPU/model zgłosi błąd podczas kodowania.
         vectors = self._encode_passages([chunk.text for chunk in chunks])
         prepared_chunks = [
             ChunkRow(
@@ -252,7 +215,6 @@ class RealService:
             try:
                 shutil.copy2(path, destination)
             except Exception:
-                # copy2 może pozostawić niedokończony plik przy braku miejsca.
                 destination.unlink(missing_ok=True)
                 raise
 
@@ -294,7 +256,6 @@ class RealService:
                 skipped.append(path.name)
                 message = f"Pominięto duplikat: {path.name}"
             except sqlite3.IntegrityError as exc:
-                # Duplikat pojawiający się między sprawdzeniem a INSERT.
                 if "UNIQUE constraint failed" in str(exc):
                     skipped.append(path.name)
                     message = f"Pominięto duplikat: {path.name}"
@@ -304,7 +265,7 @@ class RealService:
             except ExtractionError as exc:
                 errors.append((path.name, str(exc)))
                 message = f"Nie można dodać {path.name}: {exc}"
-            except Exception as exc:  # noqa: BLE001 - błędy są raportowane per plik
+            except Exception as exc:  # noqa: BLE001
                 errors.append((path.name, str(exc)))
                 message = f"Błąd: {path.name}"
             else:
@@ -322,12 +283,6 @@ class RealService:
         self._on_corpus_changed()
 
     def import_arxiv(self, query: str, max_results: int, progress: ProgressFn | None = None) -> AddReport:
-        """Pobiera artykuły po kolei; awaria pojedynczego PDF nie przerywa partii.
-
-        Zapisy są trwałe po każdym artykule. Pliki pobrane do katalogu
-        tymczasowego znikają po przetworzeniu, a w ``data/files`` pozostają
-        tylko oryginały dokumentów poprawnie zapisanych w SQLite.
-        """
         query = query.strip()
         if not query:
             return AddReport(added=[], skipped=[], errors=[("arXiv", "Podaj zapytanie do arXiv.")])
@@ -335,7 +290,7 @@ class RealService:
         max_results = max(1, min(100, int(max_results)))
         try:
             papers = self.arxiv.search(query, max_results)
-        except Exception as exc:  # noqa: BLE001 - błędy API trafiają do raportu GUI
+        except Exception as exc:  # noqa: BLE001
             return AddReport(added=[], skipped=[], errors=[("arXiv", f"arXiv niedostępny: {exc}")])
 
         added: list[DocumentInfo] = []
@@ -347,7 +302,6 @@ class RealService:
             for done, paper in enumerate(papers, start=1):
                 identifier = paper.arxiv_id
                 try:
-                    # Duplikat po arxiv_id sprawdzamy PRZED pobraniem PDF.
                     if self.db.exists(arxiv_id=identifier):
                         raise _AlreadyImported(f"Artykuł {identifier} jest już w bazie")
 
@@ -372,7 +326,7 @@ class RealService:
                     else:
                         errors.append((identifier, str(exc)))
                         message = f"Błąd importu: {identifier}"
-                except Exception as exc:  # noqa: BLE001 - kolejne pliki muszą się dodać
+                except Exception as exc:  # noqa: BLE001
                     errors.append((identifier, str(exc)))
                     message = f"Błąd importu {identifier}: {exc}"
                 else:
@@ -389,7 +343,6 @@ class RealService:
         self, query: str, method: SearchMethod, top_k: int = 10,
         entity_filter: EntityFilter | None = None, lemma_mode: bool = True,
     ) -> list[SearchHit]:
-        """Wyszukiwanie KW, TF-IDF oraz semantyczne (E5)."""
         if method not in (SearchMethod.KEYWORD, SearchMethod.TFIDF, SearchMethod.SEMANTIC):
             raise ValueError(f"Nieznana metoda wyszukiwania: {method}")
         if not query.strip() or top_k <= 0 or not has_content(query):
@@ -411,7 +364,6 @@ class RealService:
         else:
             if doc_ids is not None and not doc_ids:
                 return []
-            # Przed szukaniem dopełnij bazę, jeśli są stare chunki bez wektorów.
             self.ensure_embeddings()
             if self.semantic_searcher.matrix.shape[0] == 0:
                 return []
@@ -439,11 +391,6 @@ class RealService:
         self, query: str, top_k: int = 10, entity_filter: EntityFilter | None = None,
         lemma_mode: bool = True,
     ) -> ComparisonResult:
-        """Porównaj te same top-k wyników dla KW, TF-IDF i semantyki.
-
-        Wszystkie metody używają tego samego filtra encji. Parametr
-        lemma_mode dotyczy tylko wyszukiwania po słowach kluczowych.
-        """
         hits = {
             SearchMethod.KEYWORD: self.search(
                 query, SearchMethod.KEYWORD, top_k=top_k,
@@ -466,11 +413,6 @@ class RealService:
     def list_entities(
         self, label: str | None = None, text_query: str | None = None, limit: int = 500,
     ) -> list[EntitySummary]:
-        """Agreguj encje spaCy po (lemma_key, label), nie po formie tekstowej.
-
-        Wariant widoczny w GUI to najczęstsza forma powierzchniowa.
-        ``db.entities`` zwraca wyłącznie encje z modelu spaCy.
-        """
         if limit <= 0:
             return []
         query = (text_query or "").strip().lower()
@@ -500,7 +442,6 @@ class RealService:
         return result[:limit]
 
     def documents_with_entity(self, lemma_key: str, label: str) -> list[EntityOccurrence]:
-        """Dokumenty z encją i maksymalnie 3 fragmenty kontekstu ±80 znaków."""
         by_doc: dict[int, list[tuple[int, int]]] = defaultdict(list)
         for doc_id, mention in self.db.entities():
             if mention.lemma_key == lemma_key and mention.label == label:
@@ -527,18 +468,11 @@ class RealService:
         return {label: self.list_entities(label=label, limit=n) for label in labels}
 
     def compare_ner(self, doc_id: int) -> NerComparison:
-        """Porównaj istniejące encje spaCy z predykcją HF, bez jej zapisywania."""
         document = self.db.get_document(doc_id)
         predictions = self.hf_ner.predict(document.text)
         return compare_ner_mentions(document.entities, predictions, doc_id)
 
     def stats(self) -> CorpusStats:
-        """Statystyki aktualnego korpusu i 20 najczęstszych lematów.
-
-        ``db.entities`` zwraca jedynie encje spaCy, więc porównania z HF
-        nie wpływają na rozkład etykiet. Indeks TF-IDF aktualizuje się
-        po każdym dodaniu/usunięciu dokumentu, także po starcie aplikacji.
-        """
         docs = self.db.list_documents()
         label_counts = dict(Counter(mention.label for _, mention in self.db.entities()))
         return compute_stats(

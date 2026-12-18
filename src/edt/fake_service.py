@@ -1,10 +1,3 @@
-"""`FakeService`: implementacja `AppService` na danych w pamięci.
-
-Służy do pracy nad GUI bez modeli i bazy (`uv run edt --fake`). Wyniki są
-deterministyczne, a każda metoda wyszukiwania zwraca inną kolejność, żeby widok
-porównawczy miał co pokazać.
-"""
-
 from __future__ import annotations
 
 import time
@@ -65,7 +58,6 @@ _SAMPLES: list[tuple[str, str, str, list[tuple[str, str]]]] = [
     ),
 ]
 
-# Inna kolejność indeksów dokumentów dla każdej metody.
 _ORDERS: dict[SearchMethod, list[int]] = {
     SearchMethod.KEYWORD: [0, 2, 1, 3],
     SearchMethod.TFIDF: [2, 0, 3, 1],
@@ -107,8 +99,6 @@ def _snippet(text: str, query: str, width: int = 120) -> str:
 
 
 class FakeService:
-    """Dane przykładowe w pamięci. `delay` symuluje czas pracy modeli (sekundy)."""
-
     def __init__(self, delay: float = 0.0) -> None:
         self.delay = delay
         self._docs: dict[int, Document] = {
@@ -120,7 +110,6 @@ class FakeService:
         if self.delay:
             time.sleep(self.delay)
 
-    # --- baza dokumentów ---
     def list_documents(self) -> list[DocumentInfo]:
         return [d.info for d in self._docs.values()]
 
@@ -147,7 +136,6 @@ class FakeService:
     def delete_document(self, doc_id: int) -> None:
         self._docs.pop(doc_id, None)
 
-    # --- wyszukiwanie ---
     def _allowed(self, f: EntityFilter | None) -> set[int]:
         if f is None or f.is_empty:
             return set(self._docs)
@@ -206,7 +194,6 @@ class FakeService:
         }
         return ComparisonResult(query, top_k, hits, rows, overlap, jaccard)
 
-    # --- encje ---
     def _all_mentions(self) -> list[tuple[int, EntityMention]]:
         return [(doc_id, e) for doc_id, d in self._docs.items() for e in d.entities]
 
@@ -258,7 +245,6 @@ class FakeService:
             only_hf=[],
         )
 
-    # --- statystyki ---
     def stats(self) -> CorpusStats:
         infos = self.list_documents()
         lengths = [i.n_words for i in infos]

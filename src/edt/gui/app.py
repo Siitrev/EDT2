@@ -1,5 +1,3 @@
-"""Główne okno aplikacji i punkt wejścia `edt`."""
-
 from __future__ import annotations
 
 import argparse
@@ -40,9 +38,6 @@ class MainWindow:
         self.runner.add_busy_listener(self._on_busy)
         self._on_busy(False)
 
-        # Task 7: modelem zarządza serwis, a ciężki spacy.load wykonuje się
-        # poza wątkiem Tk. Kolejne wywołania GUI korzystają z tego samego
-        # jednowątkowego BackgroundRunner, więc nie ma wyścigu przy inicjalizacji.
         initialize = getattr(service, "initialize_models", None)
         if callable(initialize):
             self._loading_models = True
@@ -58,9 +53,7 @@ class MainWindow:
         self._on_busy(self.runner.busy)
         self.runner_error(exc)
 
-    # --- akcje współdzielone przez zakładki ---
     def corpus_changed(self) -> None:
-        """Odświeża widoki zależne od zawartości bazy."""
         self.documents_tab.refresh()
         self.search_tab.refresh_labels()
         self.ner_tab.refresh()

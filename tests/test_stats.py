@@ -1,5 +1,3 @@
-"""Task 14 — statystyki korpusu bez sieci ani modeli HF."""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -124,7 +122,6 @@ def test_stats_loaded_from_existing_db(service: RealService, tmp_path: Path, nlp
 
     _add(service, tmp_path, "research.txt", "Google researchers improve retrieval and language models. " * 8)
     previous = service.stats()
-    # Wczytaj od nowa istniejącą SQLite — bez ponownego importowania dokumentu.
     reopened = RealService(service.settings, nlp=nlp, embedder=FakeEmbedder())
     try:
         assert reopened.stats() == previous
@@ -136,7 +133,6 @@ def test_stats_label_counts_only_spacy(service: RealService, tmp_path: Path) -> 
     doc_id = _add(service, tmp_path, "company.txt", "Google builds better retrieval engines in London. " * 8)
     before = service.stats().label_counts
     assert before.get("ORG", 0) > 0
-    # HF-owe wyniki (gdyby ktoś zapisał je w bazie) nie mogą wpływać na agregację.
     with service.db._lock:
         service.db._conn.execute(
             "INSERT INTO entities (doc_id, text, label, lemma_key, start_char, end_char, model) "
@@ -157,7 +153,6 @@ def test_stats_source_counts_include_arxiv(service: RealService, tmp_path: Path)
 
 
 def test_gui_empty_state_and_recovery() -> None:
-    """Sprawdzenie logiki widoku bez tworzenia okna Tk (działa też w CI)."""
     from edt.gui.stats_tab import StatsTab
 
     class TextVar:

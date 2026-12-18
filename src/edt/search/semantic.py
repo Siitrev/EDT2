@@ -1,10 +1,3 @@
-"""Wyszukiwanie semantyczne w embeddingach fragmentów dokumentów.
-
-Model E5 używa osobnych prefiksów dla zapytań i tekstów dokumentów.
-Wszystkie wektory są przechowywane jako float32 i normalizowane L2,
-dzięki czemu iloczyn skalarny odpowiada podobieństwu kosinusowemu.
-"""
-
 from __future__ import annotations
 
 from threading import RLock
@@ -16,23 +9,14 @@ SentenceTransformer = None
 
 
 class Embedder(Protocol):
-    """Dwie ścieżki E5: zapytania i pasaże, wynik float32 [n, dim], L2."""
-
     def encode_queries(self, texts: list[str]) -> np.ndarray: ...
 
     def encode_passages(self, texts: list[str]) -> np.ndarray: ...
 
 
 class E5Embedder:
-    """Leniwie ładuje SentenceTransformer przy pierwszym kodowaniu.
-
-    Nie wymusza obecności GPU. Jeśli CUDA jest dostępna, domyślnie używa GPU,
-    w przeciwnym razie CPU. Nie pobiera modelu podczas tworzenia RealService.
-    """
-
     def __init__(self, model_name: str, device: str | None = None):
         self.model_name = model_name
-        # None: wybór cuda/cpu przy ładowaniu modelu (import torch jest kosztowny).
         self.device = device
         self._model = None
         self._lock = RLock()
@@ -43,7 +27,7 @@ class E5Embedder:
             if model_cls is None:
                 try:
                     from sentence_transformers import SentenceTransformer as model_cls
-                except ImportError as exc:  # pragma: no cover - zależność z pyproject.toml
+                except ImportError as exc:  # pragma: no cover
                     raise ImportError("Brak sentence-transformers. Uruchom uv sync.") from exc
             if self.device is None:
                 import torch
@@ -94,8 +78,6 @@ class E5Embedder:
 
 
 class SemanticSearcher:
-    """Indeks: jeden wiersz na fragment; score dokumentu = max score chunków."""
-
     def __init__(self) -> None:
         self._lock = RLock()
         self.load(
@@ -131,7 +113,6 @@ class SemanticSearcher:
             self.texts = list(texts)
 
     def search(self, query_vec: np.ndarray, doc_ids: set[int] | None = None) -> list[tuple[int, float, int]]:
-        """Zwraca (doc_id, cosine_score, best_chunk_id), posortowane malejąco."""
         with self._lock:
             if not len(self.chunk_ids) or (doc_ids is not None and not doc_ids):
                 return []

@@ -1,10 +1,3 @@
-"""Parser prostych zapytań z frazami, AND i OR.
-
-Reprezentacja ``groups``: grupy OR -> termy AND -> słowa termu.
-Niezamknięty cudzysłów obejmuje pozostałą część zapytania.
-Operatory są rozpoznawane wyłącznie jako samodzielne tokeny wielkimi literami.
-"""
-
 from __future__ import annotations
 
 import re
@@ -17,11 +10,6 @@ class ParsedQuery:
 
 
 def parse_query(q: str) -> ParsedQuery:
-    """Parsuje ``\"deep learning\" OR network AND transformer``.
-
-    Każda niepusta grupa oznacza koniunkcję termów. Puste segmenty po
-    ``OR`` są pomijane, by nie traktować ich jako dopasowania wszystkiego.
-    """
     groups: list[list[list[str]]] = []
     current: list[list[str]] = []
     pos = 0
@@ -66,12 +54,6 @@ def parse_query(q: str) -> ParsedQuery:
 
 
 def has_content(q: str) -> bool:
-    """Czy zapytanie zawiera choć jedno słowo niebędące stopwordem ani operatorem.
-
-    Zapytania typu ``the of and``, ``OR`` czy ``"`` nie niosą treści: wszystkie
-    trzy metody wyszukiwania zwracają dla nich pustą listę, żeby widok
-    porównawczy był spójny (bez losowych trafień semantyki).
-    """
     from spacy.lang.en.stop_words import STOP_WORDS
 
     for group in parse_query(q).groups:

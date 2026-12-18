@@ -1,9 +1,3 @@
-"""Wykonywanie ciężkich operacji poza wątkiem Tk.
-
-Jeden wątek roboczy (modele NLP nie muszą być bezpieczne wielowątkowo). Wyniki
-i błędy wracają do wątku Tk przez kolejkę odpytywaną `root.after`.
-"""
-
 from __future__ import annotations
 
 import queue
@@ -28,14 +22,12 @@ class BackgroundRunner:
         root.bind("<Destroy>", self._on_destroy, add="+")
         self._poll()
 
-    # --- API ---
     def submit(
         self,
         fn: Callable[[], T],
         on_done: Callable[[T], None],
         on_error: Callable[[Exception], None] | None = None,
     ) -> None:
-        """Uruchamia `fn` w wątku roboczym; `on_done`/`on_error` wołane w wątku Tk."""
         handler = on_error or self.show_error
         self._pending += 1
         self._notify_busy()
@@ -43,7 +35,7 @@ class BackgroundRunner:
         def job() -> None:
             try:
                 result = fn()
-            except Exception as exc:  # noqa: BLE001 - błąd przekazywany do GUI
+            except Exception as exc:  # noqa: BLE001
                 self._queue.put((self._finish, (handler, exc)))
             else:
                 self._queue.put((self._finish, (on_done, result)))
@@ -51,8 +43,6 @@ class BackgroundRunner:
         self._executor.submit(job)
 
     def tk_callback(self, fn: Callable[..., None]) -> Callable[..., None]:
-        """Opakowuje `fn` tak, by wywołanie z dowolnego wątku wykonało się w wątku Tk."""
-
         def wrapper(*args: Any) -> None:
             self._queue.put((fn, args))
 
@@ -74,7 +64,6 @@ class BackgroundRunner:
                 pass
         self._executor.shutdown(wait=False, cancel_futures=True)
 
-    # --- wnętrze ---
     def _finish(self, callback: Callable[[Any], None], value: Any) -> None:
         self._pending -= 1
         self._notify_busy()
@@ -94,7 +83,7 @@ class BackgroundRunner:
                 break
             try:
                 fn(*args)
-            except Exception as exc:  # noqa: BLE001 - błąd w callbacku GUI nie może zatrzymać pętli
+            except Exception as exc:  # noqa: BLE001
                 self.show_error(exc)
         try:
             self._after_id = self._root.after(self._poll_ms, self._poll)
