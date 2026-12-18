@@ -7,7 +7,7 @@ import re
 import shutil
 import tempfile
 import sqlite3
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Protocol
 
@@ -32,6 +32,7 @@ from edt.models import (
     SearchMethod,
 )
 from edt.nlp.pipeline import NlpPipeline
+from edt.nlp.hf_ner import HfNer, compare_ner as compare_ner_mentions
 from edt.search.keyword import KeywordSearcher
 from edt.search.compare import compare_rankings
 from edt.search.semantic import E5Embedder, Embedder, SemanticSearcher
@@ -108,12 +109,15 @@ class RealService:
     def __init__(
         self, settings: Settings, nlp: NlpPipeline | None = None,
         arxiv: ArxivClient | None = None, embedder: Embedder | None = None,
+        hf_ner: HfNer | None = None,
     ) -> None:
         self.settings = settings
         self.settings.files_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(settings.db_path, files_dir=settings.files_dir)
         self.nlp = nlp if nlp is not None else NlpPipeline(settings.spacy_model)
         self.arxiv = arxiv if arxiv is not None else ArxivClient()
+        # Właściwy model HF ładowany dopiero przy porównywaniu NER.
+        self.hf_ner = hf_ner if hf_ner is not None else HfNer(settings.hf_ner_model)
         self.keyword_searcher = KeywordSearcher(self.db, self.nlp)
         self.tfidf_searcher = TfidfSearcher()
         self.semantic_searcher = SemanticSearcher()
@@ -460,17 +464,71 @@ class RealService:
     def list_entities(
         self, label: str | None = None, text_query: str | None = None, limit: int = 500,
     ) -> list[EntitySummary]:
-        # Task 13: agregacja i filtrowanie encji.
-        return []
+        """Agreguj encje spaCy po (lemma_key, label), nie po formie tekstowej.
+
+        Wariant widoczny w GUI to najczęstsza forma powierzchniowa.
+        ``db.entities`` zwraca wyłącznie encje z modelu spaCy.
+        """
+        if limit <= 0:
+            return []
+        query = (text_query or "").strip().lower()
+        groups: dict[tuple[str, str], list[tuple[int, str]]] = defaultdict(list)
+        for doc_id, mention in self.db.entities():
+            if label is not None and mention.label != label:
+                continue
+            if query and query not in mention.lemma_key.lower():
+                continue
+            groups[(mention.lemma_key, mention.label)].append((doc_id, mention.text))
+
+        result: list[EntitySummary] = []
+        for (key, kind), occurrences in groups.items():
+            surface_counts = Counter(surface for _, surface in occurrences)
+            display_text = min(
+                surface_counts,
+                key=lambda surface: (-surface_counts[surface], surface.casefold(), surface),
+            )
+            result.append(EntitySummary(
+                lemma_key=key,
+                label=kind,
+                display_text=display_text,
+                n_mentions=len(occurrences),
+                n_docs=len({doc_id for doc_id, _ in occurrences}),
+            ))
+        result.sort(key=lambda e: (-e.n_mentions, e.lemma_key, e.label))
+        return result[:limit]
 
     def documents_with_entity(self, lemma_key: str, label: str) -> list[EntityOccurrence]:
-        return []
+        """Dokumenty z encją i maksymalnie 3 fragmenty kontekstu ±80 znaków."""
+        by_doc: dict[int, list[tuple[int, int]]] = defaultdict(list)
+        for doc_id, mention in self.db.entities():
+            if mention.lemma_key == lemma_key and mention.label == label:
+                by_doc[doc_id].append((mention.start, mention.end))
+
+        result: list[EntityOccurrence] = []
+        for doc_id, ranges in by_doc.items():
+            document = self.db.get_document(doc_id)
+            text = document.text
+            snippets = [
+                text[max(0, start - 80):min(len(text), end + 80)]
+                for start, end in sorted(ranges)[:3]
+            ]
+            result.append(EntityOccurrence(
+                doc_id=doc_id,
+                title=document.info.title,
+                n_mentions=len(ranges),
+                snippets=snippets,
+            ))
+        result.sort(key=lambda item: (-item.n_mentions, item.title.casefold(), item.doc_id))
+        return result
 
     def top_entities(self, labels: list[str], n: int = 10) -> dict[str, list[EntitySummary]]:
-        return {label: [] for label in labels}
+        return {label: self.list_entities(label=label, limit=n) for label in labels}
 
     def compare_ner(self, doc_id: int) -> NerComparison:
-        raise NotImplementedError("Porównanie spaCy z HuggingFace NER będzie dostępne od zadania 13.")
+        """Porównaj istniejące encje spaCy z predykcją HF, bez jej zapisywania."""
+        document = self.db.get_document(doc_id)
+        predictions = self.hf_ner.predict(document.text)
+        return compare_ner_mentions(document.entities, predictions, doc_id)
 
     def stats(self) -> CorpusStats:
         """Rzeczywiste podstawowe liczby, bez top-termów (zostaną dodane w T14)."""
