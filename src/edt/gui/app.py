@@ -21,9 +21,9 @@ class MainWindow:
         self.service = service
         self.runner = BackgroundRunner(root)
         self._status_note = status_note
+        self._loading_models = False
         root.title("EDT — baza dokumentów, wyszukiwanie, NER")
         root.geometry("1280x860")
-
         self.notebook = ttk.Notebook(root)
         self.notebook.pack(fill="both", expand=True)
         self.documents_tab = DocumentsTab(self.notebook, self)
@@ -34,14 +34,30 @@ class MainWindow:
         self.notebook.add(self.search_tab, text="Wyszukiwarka")
         self.notebook.add(self.ner_tab, text="Encje NER")
         self.notebook.add(self.stats_tab, text="Statystyki")
-
         self.status_var = tk.StringVar()
         ttk.Label(root, textvariable=self.status_var, relief="sunken", anchor="w", padding=(6, 2)).pack(
             fill="x", side="bottom"
         )
         self.runner.add_busy_listener(self._on_busy)
         self._on_busy(False)
+
+        # Task 7: modelem zarządza serwis, a ciężki spacy.load wykonuje się
+        # poza wątkiem Tk. Kolejne wywołania GUI korzystają z tego samego
+        # jednowątkowego BackgroundRunner, więc nie ma wyścigu przy inicjalizacji.
+        initialize = getattr(service, "initialize_models", None)
+        if callable(initialize):
+            self._loading_models = True
+            self.runner.submit(initialize, self._models_loaded, self._models_failed)
         self.corpus_changed()
+
+    def _models_loaded(self, _result: None) -> None:
+        self._loading_models = False
+        self._on_busy(self.runner.busy)
+
+    def _models_failed(self, exc: Exception) -> None:
+        self._loading_models = False
+        self._on_busy(self.runner.busy)
+        self.runner_error(exc)
 
     # --- akcje współdzielone przez zakładki ---
     def corpus_changed(self) -> None:
@@ -62,7 +78,7 @@ class MainWindow:
         messagebox.showerror("Błąd", f"{type(exc).__name__}: {exc}", parent=self.root)
 
     def _on_busy(self, busy: bool) -> None:
-        text = "Pracuję…" if busy else "Gotowe."
+        text = "Ładowanie modeli…" if self._loading_models else ("Pracuję…" if busy else "Gotowe.")
         if self._status_note:
             text += f"   ({self._status_note})"
         self.status_var.set(text)
@@ -73,12 +89,15 @@ class MainWindow:
 
 
 def build_service(fake: bool, delay: float) -> tuple[AppService, str]:
-    from edt.fake_service import FakeService
-
     if fake:
+        from edt.fake_service import FakeService
+
         return FakeService(delay=delay), "tryb --fake: dane przykładowe"
-    # RealService powstaje w kolejnych zadaniach planu (Task 7).
-    return FakeService(delay=delay), "backend jeszcze niegotowy: dane przykładowe"
+
+    from edt.config import load_settings
+    from edt.service import RealService
+
+    return RealService(load_settings()), "baza SQLite: prawdziwe dokumenty"
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -86,7 +105,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--fake", action="store_true", help="dane przykładowe zamiast prawdziwej bazy")
     parser.add_argument("--delay", type=float, default=0.0, help="sztuczne opóźnienie FakeService (s)")
     args = parser.parse_args(argv)
-
     service, note = build_service(args.fake, args.delay)
     root = tk.Tk()
     MainWindow(root, service, status_note=note)
